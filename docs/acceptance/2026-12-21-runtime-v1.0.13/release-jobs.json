@@ -1,0 +1,230 @@
+[
+  {
+    "completed_at": "2026-12-21T03:30:39Z",
+    "conclusion": "success",
+    "name": "build",
+    "started_at": "2026-12-21T03:29:58Z",
+    "steps": [
+      {
+        "conclusion": "success",
+        "name": "Set up job"
+      },
+      {
+        "conclusion": "success",
+        "name": "Checkout"
+      },
+      {
+        "conclusion": "success",
+        "name": "Validate release branch"
+      },
+      {
+        "conclusion": "success",
+        "name": "Validate website files"
+      },
+      {
+        "conclusion": "success",
+        "name": "Set up Node.js"
+      },
+      {
+        "conclusion": "success",
+        "name": "Install dependencies"
+      },
+      {
+        "conclusion": "success",
+        "name": "Audit locked dependencies"
+      },
+      {
+        "conclusion": "success",
+        "name": "Test application"
+      },
+      {
+        "conclusion": "success",
+        "name": "Build application"
+      },
+      {
+        "conclusion": "success",
+        "name": "Package runtime"
+      },
+      {
+        "conclusion": "success",
+        "name": "Upload runtime package"
+      },
+      {
+        "conclusion": "success",
+        "name": "Create draft GitHub Release"
+      },
+      {
+        "conclusion": "success",
+        "name": "Install verification Codex CLI"
+      },
+      {
+        "conclusion": "success",
+        "name": "Download release assets for installation"
+      },
+      {
+        "conclusion": "success",
+        "name": "Verify fresh installation, upgrade, rollback and systemd"
+      },
+      {
+        "conclusion": "success",
+        "name": "Preserve the exact Linux-tested draft and evidence"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Set up Node.js"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Checkout"
+      },
+      {
+        "conclusion": "success",
+        "name": "Complete job"
+      }
+    ]
+  },
+  {
+    "completed_at": "2026-12-21T03:31:21Z",
+    "conclusion": "success",
+    "name": "macos (macos-15, arm64)",
+    "started_at": "2026-12-21T03:30:42Z",
+    "steps": [
+      {
+        "conclusion": "success",
+        "name": "Set up job"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/checkout@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/setup-node@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/download-artifact@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Test the same draft before publication"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/upload-artifact@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Run actions/setup-node@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Run actions/checkout@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Complete job"
+      }
+    ]
+  },
+  {
+    "completed_at": "2026-12-21T03:31:32Z",
+    "conclusion": "success",
+    "name": "macos (macos-15-intel, x64)",
+    "started_at": "2026-12-21T03:30:42Z",
+    "steps": [
+      {
+        "conclusion": "success",
+        "name": "Set up job"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/checkout@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/setup-node@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/download-artifact@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Test the same draft before publication"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/upload-artifact@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Run actions/setup-node@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Run actions/checkout@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Complete job"
+      }
+    ]
+  },
+  {
+    "completed_at": "2026-12-21T03:32:19Z",
+    "conclusion": "success",
+    "name": "publish",
+    "started_at": "2026-12-21T03:31:34Z",
+    "steps": [
+      {
+        "conclusion": "success",
+        "name": "Set up job"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/checkout@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/setup-node@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/download-artifact@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/download-artifact@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Match all three reports and recheck the draft before going live"
+      },
+      {
+        "conclusion": "success",
+        "name": "Deploy website to Cloudflare Pages"
+      },
+      {
+        "conclusion": "success",
+        "name": "Publish verified Release and record Runtime tag"
+      },
+      {
+        "conclusion": "success",
+        "name": "Save release verification record"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Run actions/setup-node@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Run actions/checkout@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Complete job"
+      }
+    ]
+  }
+]

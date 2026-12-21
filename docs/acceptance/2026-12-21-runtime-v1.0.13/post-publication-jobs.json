@@ -1,0 +1,158 @@
+[
+  {
+    "completed_at": "2026-12-21T03:34:22Z",
+    "conclusion": "success",
+    "name": "install (macos-15-intel, macos-15-intel)",
+    "started_at": "2026-12-21T03:33:32Z",
+    "steps": [
+      {
+        "conclusion": "success",
+        "name": "Set up job"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/checkout@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/setup-node@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Install official Codex CLI"
+      },
+      {
+        "conclusion": "success",
+        "name": "Download immutable published packages"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Verify Linux systemd installation"
+      },
+      {
+        "conclusion": "success",
+        "name": "Verify macOS launchd installation"
+      },
+      {
+        "conclusion": "success",
+        "name": "Upload installation evidence"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Run actions/setup-node@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Run actions/checkout@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Complete job"
+      }
+    ]
+  },
+  {
+    "completed_at": "2026-12-21T03:34:07Z",
+    "conclusion": "success",
+    "name": "install (macos-15, macos-15)",
+    "started_at": "2026-12-21T03:33:30Z",
+    "steps": [
+      {
+        "conclusion": "success",
+        "name": "Set up job"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/checkout@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/setup-node@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Install official Codex CLI"
+      },
+      {
+        "conclusion": "success",
+        "name": "Download immutable published packages"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Verify Linux systemd installation"
+      },
+      {
+        "conclusion": "success",
+        "name": "Verify macOS launchd installation"
+      },
+      {
+        "conclusion": "success",
+        "name": "Upload installation evidence"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Run actions/setup-node@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Run actions/checkout@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Complete job"
+      }
+    ]
+  },
+  {
+    "completed_at": "2026-12-21T03:34:00Z",
+    "conclusion": "success",
+    "name": "install (ubuntu-24.04, instabox-medium)",
+    "started_at": "2026-12-21T03:33:41Z",
+    "steps": [
+      {
+        "conclusion": "success",
+        "name": "Set up job"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/checkout@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Run actions/setup-node@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Install official Codex CLI"
+      },
+      {
+        "conclusion": "success",
+        "name": "Download immutable published packages"
+      },
+      {
+        "conclusion": "success",
+        "name": "Verify Linux systemd installation"
+      },
+      {
+        "conclusion": "skipped",
+        "name": "Verify macOS launchd installation"
+      },
+      {
+        "conclusion": "success",
+        "name": "Upload installation evidence"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Run actions/setup-node@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Post Run actions/checkout@v4"
+      },
+      {
+        "conclusion": "success",
+        "name": "Complete job"
+      }
+    ]
+  }
+]

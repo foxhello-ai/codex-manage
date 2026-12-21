@@ -19,8 +19,9 @@
 | v1.0.10 | `release/v1.0.10`、`v1.0.10`、`runtime/v1.0.10` → `e375a3a` | 历史分页、Web 审批恢复、原桌面异步问题的 Web 答复、instabox Linux CI、跨平台安装器 | 已验证发布：Linux / Intel macOS / Apple ARM macOS 正式发布包安装、升级/回滚和启停均通过 |
 | v1.0.11 | `release/v1.0.11`、`v1.0.11`、`runtime/v1.0.11` → `2315e46` | 设置页当前版本、源码提交标识、安装/升级后的运行版本核对 | 已验证发布：Linux / Intel macOS / Apple ARM macOS 安装、升级/回滚、启停及设置页版本显示均通过 |
 | v1.0.12 | `release/v1.0.12`、`v1.0.12`、`runtime/v1.0.12` → `78d21b6` | 桌面历史与实时输出同步、运行进度展开、错误保留及桌面历史游标翻页 | 已验证发布：Linux / Intel macOS / Apple ARM macOS 安装、升级/回滚、启停及设置页 v1.0.12 核对均通过；远端原会话效果待用户升级复测 |
+| v1.0.13 | `release/v1.0.13`、`v1.0.13`、`runtime/v1.0.13` → `bc2571c` | 开发端口隔离、Vite 与运行时依赖更新、静态资源白名单、非默认密码与升级预检 | [已验证发布](../acceptance/2026-12-21-runtime-v1.0.13/README.md)：Linux / Intel Mac / Apple Silicon Mac 均通过发布前安装、升级回滚及发布后复验 |
 
-详见 [`runtime-v1.0.1.md`](runtime-v1.0.1.md)、[`runtime-v1.0.9.md`](runtime-v1.0.9.md)、[`runtime-v1.0.10.md`](runtime-v1.0.10.md)、[`runtime-v1.0.11.md`](runtime-v1.0.11.md) 和 [`runtime-v1.0.12.md`](runtime-v1.0.12.md)。
+详见 [`runtime-v1.0.1.md`](runtime-v1.0.1.md)、[`runtime-v1.0.9.md`](runtime-v1.0.9.md)、[`runtime-v1.0.10.md`](runtime-v1.0.10.md)、[`runtime-v1.0.11.md`](runtime-v1.0.11.md)、[`runtime-v1.0.12.md`](runtime-v1.0.12.md) 和 [`runtime-v1.0.13.md`](runtime-v1.0.13.md)。
 
 ## Desktop
 

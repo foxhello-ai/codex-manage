@@ -1,0 +1,21 @@
+{
+  "sourceCommit": "bc2571cd59049a3f197bbd5be5cec70c4c49d223",
+  "version": "1.0.13",
+  "checkedAt": "2026-12-21T03:32:32.392Z",
+  "status": "passed",
+  "isolatedCodexHome": true,
+  "results": [
+    {
+      "viewport": 1440,
+      "documentWidth": 1440,
+      "appVersion": "v1.0.13",
+      "status": "passed"
+    },
+    {
+      "viewport": 375,
+      "documentWidth": 375,
+      "appVersion": "v1.0.13",
+      "status": "passed"
+    }
+  ]
+}

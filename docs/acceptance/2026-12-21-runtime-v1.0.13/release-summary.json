@@ -1,0 +1,77 @@
+{
+  "version": "1.0.13",
+  "status": "published-and-installation-verified",
+  "publishedAt": "2026-12-21T03:32:12Z",
+  "sourceCommit": "bc2571cd59049a3f197bbd5be5cec70c4c49d223",
+  "postPublicationWorkflowCommit": "95ec88a1abc4354c46b7cc18fb7644312b854552",
+  "releaseUrl": "https://github.com/foxhello-ai/codex-manage/releases/tag/v1.0.13",
+  "releaseRunUrl": "https://github.com/foxhello-ai/codex-manage/actions/runs/50721543386",
+  "postPublicationRunUrl": "https://github.com/foxhello-ai/codex-manage/actions/runs/50721973000",
+  "packageSha256": "02c34ddd522c5f2c14c8fcb918eef552151e9b2157751338e9f0c59e6792cbe2",
+  "installerSha256": "588048d919ac4879e6ad350cb012911f16fef134bd49a504765e3e96c09f4a5b",
+  "testsPassed": 203,
+  "uiTests": {
+    "startTime": "2026-12-21T03:26:58.999Z",
+    "duration": 53804.938,
+    "expected": 51,
+    "skipped": 1,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "loginE2EPassed": 2,
+  "dependencyAuditFindings": 0,
+  "installationReports": [
+    {
+      "report": "linux-draft.json",
+      "checks": 9,
+      "platform": "linux",
+      "arch": "x64",
+      "status": "passed"
+    },
+    {
+      "report": "macos-intel-draft.json",
+      "checks": 11,
+      "platform": "darwin",
+      "arch": "x64",
+      "status": "passed"
+    },
+    {
+      "report": "macos-arm64-draft.json",
+      "checks": 11,
+      "platform": "darwin",
+      "arch": "arm64",
+      "status": "passed"
+    },
+    {
+      "report": "linux-ci.json",
+      "checks": 9,
+      "platform": "linux",
+      "arch": "x64",
+      "status": "passed"
+    },
+    {
+      "report": "macos-intel-ci.json",
+      "checks": 11,
+      "platform": "darwin",
+      "arch": "x64",
+      "status": "passed"
+    },
+    {
+      "report": "macos-arm64-ci.json",
+      "checks": 11,
+      "platform": "darwin",
+      "arch": "arm64",
+      "status": "passed"
+    },
+    {
+      "report": "macos-local-intel.json",
+      "checks": 11,
+      "platform": "darwin",
+      "arch": "x64",
+      "status": "passed"
+    }
+  ],
+  "runtimeTagAnnotated": true,
+  "accountLoginTested": false,
+  "modelInferenceTested": false
+}

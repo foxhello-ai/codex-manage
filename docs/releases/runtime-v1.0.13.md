@@ -15,3 +15,9 @@
 发布前在 Linux/systemd、Intel Mac 和 Apple Silicon Mac/launchd 上验证同一候选包的安装、登录、升级、回滚、配置保留和服务启停。验收不使用真实账号或模型。安装时从本版本 Release 获取 `install-runtime.sh`、运行包及其 SHA-256；macOS 用当前登录用户，Linux 使用实际会话所属用户。升级后在设置页确认 `v1.0.13`。
 
 如出现阻断性回归，可暂时回滚到 v1.0.12 的生产运行包，保留强密码和访问控制；不要重新暴露旧开发服务。遇到可疑入侵请独立排查主机、撤销非必要公网路由并轮换可能泄露的凭据。
+
+## 正式发布记录
+
+北京时间 2026-12-21 11:32:12 发布，源码 `bc2571cd59049a3f197bbd5be5cec70c4c49d223`。三平台发布前验收和正式下载复验均通过。[验收报告](../acceptance/2026-12-21-runtime-v1.0.13/README.md) · [下载](https://github.com/foxhello-ai/codex-manage/releases/tag/v1.0.13)
+
+运行包 SHA-256：`02c34ddd522c5f2c14c8fcb918eef552151e9b2157751338e9f0c59e6792cbe2`。
