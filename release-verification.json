@@ -1,0 +1,153 @@
+{
+  "version": "1.0.13",
+  "sourceCommit": "bc2571cd59049a3f197bbd5be5cec70c4c49d223",
+  "status": "success",
+  "runUrl": "https://github.com/foxhello-ai/codex-manage/actions/runs/50721543386",
+  "gates": {
+    "linux": "passed",
+    "macosIntel": "passed",
+    "macosArm": "passed"
+  },
+  "steps": {
+    "website": "success",
+    "publish": "success"
+  },
+  "installation": {
+    "version": "1.0.13",
+    "sourceCommit": "bc2571cd59049a3f197bbd5be5cec70c4c49d223",
+    "status": "passed",
+    "verifiedAt": "2026-12-21T03:30:31.287Z",
+    "platform": "linux",
+    "arch": "x64",
+    "kernel": "6.18.60-instabox",
+    "packageSha256": "02c34ddd522c5f2c14c8fcb918eef552151e9b2157751338e9f0c59e6792cbe2",
+    "installerSha256": "588048d919ac4879e6ad350cb012911f16fef134bd49a504765e3e96c09f4a5b",
+    "checks": [
+      {
+        "label": "fresh-install",
+        "version": "1.0.13",
+        "sourceCommit": "bc2571cd59049a3f197bbd5be5cec70c4c49d223",
+        "appVersion": "v1.0.13",
+        "health": true,
+        "login": true,
+        "authenticationRequired": true,
+        "tasksApiChecked": true,
+        "frontendAssets": 3,
+        "codexCliVersion": "codex-cli 0.163.0",
+        "environmentMode": "0600"
+      },
+      {
+        "label": "weak-password-keeps-service",
+        "version": "1.0.13",
+        "sourceCommit": "bc2571cd59049a3f197bbd5be5cec70c4c49d223",
+        "appVersion": "v1.0.13",
+        "health": true,
+        "login": true,
+        "authenticationRequired": true,
+        "tasksApiChecked": true,
+        "frontendAssets": 3,
+        "codexCliVersion": "codex-cli 0.163.0",
+        "environmentMode": "0600"
+      },
+      {
+        "label": "artifact-zip",
+        "version": "1.0.13",
+        "sourceCommit": "bc2571cd59049a3f197bbd5be5cec70c4c49d223",
+        "appVersion": "v1.0.13",
+        "health": true,
+        "login": true,
+        "authenticationRequired": true,
+        "tasksApiChecked": true,
+        "frontendAssets": 3,
+        "codexCliVersion": "codex-cli 0.163.0",
+        "environmentMode": "0600"
+      },
+      {
+        "label": "previous-release",
+        "version": "1.0.12",
+        "sourceCommit": "78d21b69a557d4bbc1e9734c4b949aa543766ade",
+        "appVersion": "v1.0.12",
+        "health": true,
+        "login": true,
+        "authenticationRequired": true,
+        "tasksApiChecked": false,
+        "frontendAssets": 3,
+        "codexCliVersion": "codex-cli 0.163.0",
+        "environmentMode": "0600"
+      },
+      {
+        "label": "upgrade",
+        "version": "1.0.13",
+        "sourceCommit": "bc2571cd59049a3f197bbd5be5cec70c4c49d223",
+        "appVersion": "v1.0.13",
+        "health": true,
+        "login": true,
+        "authenticationRequired": true,
+        "tasksApiChecked": true,
+        "frontendAssets": 3,
+        "codexCliVersion": "codex-cli 0.163.0",
+        "environmentMode": "0600"
+      },
+      {
+        "label": "rollback",
+        "version": "1.0.12",
+        "sourceCommit": "78d21b69a557d4bbc1e9734c4b949aa543766ade",
+        "appVersion": "v1.0.12",
+        "health": true,
+        "login": true,
+        "authenticationRequired": true,
+        "tasksApiChecked": false,
+        "frontendAssets": 3,
+        "codexCliVersion": "codex-cli 0.163.0",
+        "environmentMode": "0600"
+      },
+      {
+        "label": "restore",
+        "version": "1.0.13",
+        "sourceCommit": "bc2571cd59049a3f197bbd5be5cec70c4c49d223",
+        "appVersion": "v1.0.13",
+        "health": true,
+        "login": true,
+        "authenticationRequired": true,
+        "tasksApiChecked": true,
+        "frontendAssets": 3,
+        "codexCliVersion": "codex-cli 0.163.0",
+        "environmentMode": "0600"
+      },
+      {
+        "label": "restart",
+        "version": "1.0.13",
+        "sourceCommit": "bc2571cd59049a3f197bbd5be5cec70c4c49d223",
+        "appVersion": "v1.0.13",
+        "health": true,
+        "login": true,
+        "authenticationRequired": true,
+        "tasksApiChecked": true,
+        "frontendAssets": 3,
+        "codexCliVersion": "codex-cli 0.163.0",
+        "environmentMode": "0600"
+      },
+      {
+        "label": "start",
+        "version": "1.0.13",
+        "sourceCommit": "bc2571cd59049a3f197bbd5be5cec70c4c49d223",
+        "appVersion": "v1.0.13",
+        "health": true,
+        "login": true,
+        "authenticationRequired": true,
+        "tasksApiChecked": true,
+        "frontendAssets": 3,
+        "codexCliVersion": "codex-cli 0.163.0",
+        "environmentMode": "0600"
+      }
+    ],
+    "configurationPreserved": true,
+    "sessionDirectoryMarkerPreserved": true,
+    "serviceStoppedAndStarted": true,
+    "accountLoginTested": false,
+    "modelInferenceTested": false,
+    "publishedDownloadVerified": true,
+    "releaseUrl": "https://github.com/foxhello-ai/codex-manage/releases/tag/v1.0.13",
+    "runUrl": "https://github.com/foxhello-ai/codex-manage/actions/runs/50721543386"
+  }
+}
