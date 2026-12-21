@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CHATGPT_BUNDLED_CODEX_CLI_PATH, loadConfig, validateCodexCliVersion } from "./config";
 
 describe("loadConfig", () => {
@@ -30,8 +30,8 @@ describe("loadConfig", () => {
 
     const config = loadConfig();
 
-    expect(config.host).toBe("0.0.0.0");
-    expect(config.port).toBe(4310);
+    expect(config.host).toBe("127.0.0.1");
+    expect(config.port).toBe(14318);
     expect(config.password).toBe("admin");
     expect(config.defaultPassword).toBe(true);
     expect(config.ownerName).toBe("Jamie Chen");
@@ -52,6 +52,25 @@ describe("loadConfig", () => {
       } else {
         process.env[key] = value;
       }
+    }
+  });
+
+  it("rejects default credentials on production, tunnel and LAN listeners", () => {
+    try {
+      vi.stubEnv("CODEX_WEB_HOST", "127.0.0.1").stubEnv("CODEX_WEB_PORT", undefined);
+      vi.stubEnv("NODE_ENV", "production").stubEnv("CODEX_WEB_PASSWORD", undefined);
+      expect(() => loadConfig()).toThrow("CODEX_WEB_PASSWORD");
+      vi.stubEnv("CODEX_WEB_PASSWORD", "configured-password");
+      expect(loadConfig().port).toBe(4310);
+      vi.stubEnv("NODE_ENV", "development").stubEnv("CODEX_WEB_PASSWORD", "admin");
+      vi.stubEnv("CODEX_WEB_PORT", "4310");
+      expect(() => loadConfig()).toThrow("CODEX_WEB_PASSWORD");
+      vi.stubEnv("CODEX_WEB_PORT", "14318").stubEnv("CODEX_WEB_HOST", "0.0.0.0");
+      expect(() => loadConfig()).toThrow("CODEX_WEB_PASSWORD");
+      vi.stubEnv("CODEX_WEB_HOST", "127.0.0.1").stubEnv("CODEX_WEB_PASSWORD", " ");
+      expect(() => loadConfig()).toThrow("CODEX_WEB_PASSWORD");
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 

@@ -53,16 +53,23 @@ export function validateCodexCliVersion(actualVersion: string, expectedVersion: 
 }
 
 export function loadConfig(): AppConfig {
-  const defaultPassword = process.env.CODEX_WEB_PASSWORD === undefined;
+  const host = process.env.CODEX_WEB_HOST?.trim() || "127.0.0.1";
+  const production = process.env.NODE_ENV === "production";
+  const port = readPort(process.env.CODEX_WEB_PORT, production ? 4310 : 14318);
   const password = process.env.CODEX_WEB_PASSWORD ?? "admin";
+  const defaultPassword = password.trim().toLowerCase() === "admin";
+  const localDev = !production && (host === "127.0.0.1" || host === "::1") && port === 14318;
+  if (!password.trim() || (defaultPassword && !localDev)) {
+    throw new Error("Set a non-default CODEX_WEB_PASSWORD before starting this server");
+  }
   const ownerName = process.env.CODEX_OWNER_NAME?.trim() || DEFAULT_OWNER_NAME;
   const ownerEmail = process.env.CODEX_OWNER_EMAIL?.trim() || DEFAULT_OWNER_EMAIL;
   const sessionSecret = process.env.CODEX_WEB_SESSION_SECRET ?? randomBytes(32).toString("hex");
   const expectedCodexCliVersion = process.env.CODEX_EXPECTED_CLI_VERSION?.trim() || undefined;
 
   return {
-    host: process.env.CODEX_WEB_HOST ?? "0.0.0.0",
-    port: readPort(process.env.CODEX_WEB_PORT, 4310),
+    host,
+    port,
     password,
     defaultPassword,
     ownerName,

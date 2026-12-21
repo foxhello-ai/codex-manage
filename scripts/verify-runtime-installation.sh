@@ -117,6 +117,16 @@ NODE
 install_release "$VERIFY_PACKAGE_DIR"
 check_runtime fresh-install "$VERIFY_EXPECTED_VERSION" "$VERIFY_EXPECTED_COMMIT"
 verify_env_hash="$(sha256sum "$VERIFY_ENV_FILE" | cut -d' ' -f1)"
+# Do not stop the active unit or replace current for an unsafe legacy config.
+printf 'CODEX_WEB_PASSWORD=admin\n' > "$VERIFY_PACKAGE_DIR/legacy.env"
+if bash "$VERIFY_INSTALLER" --user "$VERIFY_USER" --env-file "$VERIFY_PACKAGE_DIR/legacy.env" \
+  --install-dir "$VERIFY_INSTALL_DIR" --service-name "$VERIFY_SERVICE" \
+  --package "$VERIFY_PACKAGE_DIR/codex-manage-runtime.tgz" > "$VERIFY_PACKAGE_DIR/legacy.log" 2>&1; then
+  echo "Installer accepted a default password" >&2
+  exit 1
+fi
+grep -q 'non-default CODEX_WEB_PASSWORD' "$VERIFY_PACKAGE_DIR/legacy.log"
+check_runtime weak-password-keeps-service "$VERIFY_EXPECTED_VERSION" "$VERIFY_EXPECTED_COMMIT"
 verify_new_dir="$(readlink -f "$VERIFY_INSTALL_DIR/current")"
 verify_user_home="$(getent passwd "$VERIFY_USER" | cut -d: -f6)"
 mkdir -p "$verify_user_home/.codex/sessions"

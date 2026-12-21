@@ -86,19 +86,13 @@ Desktop 与 Cloud Platform 的 `v1.0.6` 已由项目负责人确认同期发布�
 
 推荐部署方式是：GitHub Actions 构建无源码运行包，Linux 服务器用同一个系统用户通过 systemd 启动。不要用 Docker 做主部署。
 
-## 本地外网试用
+## 本地开发与外网试用
 
-外网入口不要直接转发 Vite 开发服务：开发模式包含 React 开发运行时、热更新和多个源码模块，高延迟网络会显著放大首屏等待。
+`npm run dev` 只在回环地址启动 Vite（`127.0.0.1:14317`）和 API（`127.0.0.1:14318`）。`npm run serve:client` 仅供本机预览构建结果。不要将开发或预览端口接入任何公网隧道。回环监听本身不能防止本机隧道转发。
 
-本地开发仍使用 `npm run dev`。通过现有外网隧道展示和试用时，先停止开发服务，再运行：
+确需外网试用时，先核对隧道、HTTPS 与访问控制，设置独立的强密码 `CODEX_WEB_PASSWORD`，再执行 `npm run local:public`。该命令构建前后端，只运行生产模式 Fastify（默认 `127.0.0.1:4310`），不启动 Vite。不要复用开发密码。正式部署使用下方的运行包与 `npm start`。
 
-```bash
-npm run local:public
-```
-
-该命令构建前端，在 4310 提供构建后的页面，并将 API 和 WebSocket 转发到 4311 的本地后端；原有隧道目标端口不变。前端修改后需要重新执行构建。已有后端运行时，也可以单独执行 `npm run build:client` 后运行 `npm run serve:client`，保留后端进程。
-
-这是本地试用入口。正式部署继续使用下方的单体运行包与 `npm start`。
+`public/` 仅允许服务工作线程和两套品牌的 PWA 图标、清单。新增静态资源需要同步审核并更新 `vite.config.ts` 中的允许列表；发现未知文件或软链接时启动和构建会中止。
 
 ## 构建运行包
 
@@ -108,7 +102,7 @@ GitHub Actions 工作流：`.github/workflows/build-runtime-package.yml`。
 
 - 从已验证的 `main` 创建并推送 `release/vX.Y.Z` 分支，例如 `release/v1.0.9`。
 - 流水线运行测试、生产构建，并生成运行包、SHA-256 和包含源码提交的 `build-info.txt`。
-- 先创建草稿 Release，下载其中的实际包，在 Ubuntu 24.04/systemd 上验证安装、登录、静态资源、升级、回滚和服务启停；通过后发布 Release 和官网。
+- 先创建草稿 Release，下载其中的实际包，在 Linux/systemd、Intel 和 Apple Silicon macOS/launchd 上验证同一包的安装、登录、静态资源、升级、回滚和服务启停；复核草稿文件与三份报告一致后才发布 Release 和官网。
 - 发布后再次下载并核对文件，创建 `runtime/vX.Y.Z` annotated tag，并保存验收报告。失败的安装验收不会自动转为正式发布。
 
 推送触发时，运行包在 GitHub Actions run 页面底部的 Artifacts 区域下载，名称类似：
@@ -522,9 +516,9 @@ systemd 方案直接以同一个 Linux 用户运行，能天然读取已有会�
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `CODEX_WEB_HOST` | `0.0.0.0` | Web 服务监听地址 |
-| `CODEX_WEB_PORT` | `4310` | Web 服务端口 |
-| `CODEX_WEB_PASSWORD` | `admin` | 登录密码，生产环境必须覆盖 |
+| `CODEX_WEB_HOST` | `127.0.0.1` | Web 服务监听地址 |
+| `CODEX_WEB_PORT` | 生产 `4310`、开发 `14318` | Web 服务端口 |
+| `CODEX_WEB_PASSWORD` | 仅本机开发端口允许 `admin` | 生产环境、其他端口和非回环监听必须设置非默认密码 |
 | `CODEX_WEB_SESSION_SECRET` | 随机值 | Cookie 签名密钥，生产环境必须固定 |
 | `CODEX_CLI_PATH` | macOS 优先使用 ChatGPT 内置 CLI，否则为 `codex` | 宿主机 Codex CLI 路径；显式设置后覆盖默认路径 |
 | `CODEX_EXPECTED_CLI_VERSION` | 未设置 | 启动或重载时校验 Codex CLI 版本，例如 `0.149.0` |

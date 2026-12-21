@@ -1,7 +1,8 @@
+import { randomBytes } from "node:crypto";
 import { defineConfig } from "@playwright/test";
 
 const port = Number(process.env.CODEX_E2E_PORT ?? 3014);
-const password = process.env.CODEX_E2E_PASSWORD ?? "admin";
+const password = process.env.CODEX_E2E_PASSWORD ??= randomBytes(24).toString("hex");
 const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
@@ -61,7 +62,8 @@ export default defineConfig({
     }
   ],
   webServer: {
-    command: `CODEX_WEB_HOST=127.0.0.1 CODEX_WEB_PORT=${port} CODEX_WEB_PASSWORD=${password} npm start`,
+    command: "npm start",
+    env: { CODEX_WEB_HOST: "127.0.0.1", CODEX_WEB_PORT: String(port), CODEX_WEB_PASSWORD: password },
     url: `${baseURL}/api/me`,
     reuseExistingServer: false,
     timeout: 120_000

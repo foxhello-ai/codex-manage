@@ -302,6 +302,21 @@ NODE
   fi
 fi
 
+# Reject unusable legacy credentials before stopping launchd or switching current.
+# Parse the file as data; never source an application-owned file as root.
+if [[ -f "$ENV_FILE" ]]; then
+  "$NODE_PATH" --input-type=module - "$ENV_FILE" <<'NODE'
+import { readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
+const env = parseEnv(readFileSync(process.argv[2], 'utf8'));
+const password = env.CODEX_WEB_PASSWORD?.trim();
+if (!password || password.toLowerCase() === 'admin') {
+  console.error('Set a non-default CODEX_WEB_PASSWORD in the existing environment file before upgrading.');
+  process.exit(1);
+}
+NODE
+fi
+
 curl_download() {
   local url="$1"
   local output="$2"

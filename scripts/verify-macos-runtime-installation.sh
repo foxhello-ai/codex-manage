@@ -112,9 +112,14 @@ fi
 grep -q 'current user' "$VERIFY_ROOT/wrong-user.log"
 test ! -e "$VERIFY_INSTALL_DIR"
 
-# Verify the public Release download path as well as local tgz and zip inputs.
-install_release --version "$VERIFY_VERSION"
-check_runtime release-download
+# Draft assets are not yet available from the public Release URL.
+if [[ "${VERIFY_DRAFT:-0}" == 1 ]]; then
+  install_release --package "$VERIFY_PACKAGE_DIR/codex-manage-runtime.tgz"
+  check_runtime draft-install
+else
+  install_release --version "$VERIFY_VERSION"
+  check_runtime release-download
+fi
 verify_env_hash="$(shasum -a 256 "$VERIFY_ENV_FILE" | cut -d' ' -f1)"
 verify_new_dir="$(readlink "$VERIFY_INSTALL_DIR/current")"
 printf 'persistent-runtime-data\n' > "$VERIFY_INSTALL_DIR/data/installation-verification.marker"
@@ -143,6 +148,15 @@ if [[ -n "${VERIFY_PREVIOUS_PACKAGE_DIR:-}" ]]; then
   launchctl bootstrap "$VERIFY_DOMAIN" "$VERIFY_PLIST"
   check_runtime restore
 fi
+
+# A legacy password must stop the upgrade before the running service is touched.
+printf 'CODEX_WEB_PASSWORD="Admin"\n' > "$VERIFY_ROOT/legacy.env"
+if install_release --env-file "$VERIFY_ROOT/legacy.env" --package "$VERIFY_PACKAGE_DIR/codex-manage-runtime.tgz" > "$VERIFY_ROOT/legacy.log" 2>&1; then
+  echo "Installer accepted a default password" >&2
+  exit 1
+fi
+grep -q 'non-default CODEX_WEB_PASSWORD' "$VERIFY_ROOT/legacy.log"
+check_runtime weak-password-keeps-service
 
 printf 'invalid-checksum\n' > "$VERIFY_ROOT/bad.sha256"
 if install_release --package "$VERIFY_PACKAGE_DIR/codex-manage-runtime.tgz" --checksum "$VERIFY_ROOT/bad.sha256" > "$VERIFY_ROOT/checksum-error.log" 2>&1; then

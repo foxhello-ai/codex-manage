@@ -8,8 +8,15 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: runtime-release
+  cancel-in-progress: false
+
 jobs:
   build:
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      previous: ${{ steps.download.outputs.previous_tag }}
     runs-on: ${{ vars.LINUX_CI_RUNNER || 'instabox-medium' }}
     timeout-minutes: 20
     steps:
@@ -48,6 +55,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Audit locked dependencies
+        run: npm audit --audit-level=high
 
       - name: Test application
         id: tests
@@ -186,6 +196,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/release-download" "$RUNNER_TEMP/previous-release-download"
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
             --dir "$RUNNER_TEMP/release-download" --pattern 'codex-manage-runtime.tgz*' --pattern install-runtime.sh
+          cmp "$RUNNER_TEMP/release-download/codex-manage-runtime.tgz" codex-manage-runtime.tgz
+          cmp "$RUNNER_TEMP/release-download/install-runtime.sh" scripts/install-runtime.sh
           previous_tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
           gh release download "$previous_tag" --repo "$GITHUB_REPOSITORY" \
             --dir "$RUNNER_TEMP/previous-release-download" --pattern 'codex-manage-runtime.tgz*'
@@ -207,6 +219,105 @@ jobs:
             bash scripts/verify-runtime-installation.sh 2>&1 | tee "$RUNNER_TEMP/release-installation.log"
           sudo chown "$(id -u):$(id -g)" "$RUNNER_TEMP/runtime-installation-verification.json"
 
+      - name: Preserve the exact Linux-tested draft and evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-draft
+          path: |
+            ${{ runner.temp }}/release-download/codex-manage-runtime.tgz*
+            ${{ runner.temp }}/release-download/install-runtime.sh
+            ${{ runner.temp }}/runtime-installation-verification.json
+            ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
+
+  macos:
+    needs: build
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15-intel
+            arch: x64
+          - os: macos-15
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-draft
+          path: ${{ runner.temp }}/candidate
+      - name: Test the same draft before publication
+        shell: bash
+        env:
+          PREVIOUS: ${{ needs.build.outputs.previous }}
+          VERIFY_DRAFT: '1'
+          VERIFY_PACKAGE_DIR: ${{ runner.temp }}/candidate/release-download
+          VERIFY_PREVIOUS_PACKAGE_DIR: ${{ runner.temp }}/previous
+          VERIFY_INSTALLER: ${{ runner.temp }}/candidate/release-download/install-runtime.sh
+          VERIFY_REPORT_FILE: ${{ runner.temp }}/macos-${{ matrix.arch }}.json
+        run: |
+          set -euo pipefail
+          npm install -g @openai/codex@0.163.0
+          mkdir -p "$VERIFY_PREVIOUS_PACKAGE_DIR"
+          for asset in codex-manage-runtime.tgz codex-manage-runtime.tgz.sha256; do
+            curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$PREVIOUS/$asset" -o "$VERIFY_PREVIOUS_PACKAGE_DIR/$asset"
+          done
+          cmp "$VERIFY_INSTALLER" scripts/install-runtime.sh
+          bash scripts/verify-macos-runtime-installation.sh
+          node -e 'const r=require(process.env.VERIFY_REPORT_FILE); if(r.arch!==process.argv[1] || r.sourceCommit!==process.env.GITHUB_SHA) process.exit(1)' '${{ matrix.arch }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: ${{ runner.temp }}/macos-${{ matrix.arch }}.json
+          if-no-files-found: error
+
+  publish:
+    needs: [build, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-draft
+          path: ${{ runner.temp }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: macos-*
+          merge-multiple: true
+          path: ${{ runner.temp }}
+      - name: Match all three reports and recheck the draft before going live
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release view "v$VERSION" --json isDraft,targetCommitish | jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha'
+          gh release download "v$VERSION" --dir "$RUNNER_TEMP/recheck" --pattern 'codex-manage-runtime.tgz*' --pattern install-runtime.sh
+          cd "$RUNNER_TEMP"
+          for asset in codex-manage-runtime.tgz codex-manage-runtime.tgz.sha256 install-runtime.sh; do
+            cmp "release-download/$asset" "recheck/$asset"
+          done
+          package=$(sha256sum release-download/codex-manage-runtime.tgz | cut -d' ' -f1)
+          installer=$(sha256sum release-download/install-runtime.sh | cut -d' ' -f1)
+          for report in runtime-installation-verification.json macos-x64.json macos-arm64.json; do
+            jq -e --arg pkg "$package" --arg inst "$installer" --arg sha "$GITHUB_SHA" --arg ver "$VERSION" \
+              '.status == "passed" and .sourceCommit == $sha and .version == $ver and .packageSha256 == $pkg and .installerSha256 == $inst' "$report"
+          done
+
       - name: Deploy website to Cloudflare Pages
         id: website
         uses: cloudflare/wrangler-action@v3
@@ -221,14 +332,14 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
-          VERSION: ${{ steps.version.outputs.version }}
-          RELEASE_NOTES: ${{ steps.package.outputs.release_notes }}
+          RELEASE_TAG: ${{ format('v{0}', needs.build.outputs.version) }}
+          VERSION: ${{ needs.build.outputs.version }}
+          RELEASE_NOTES: ${{ runner.temp }}/release-notes.md
         run: |
           set -euo pipefail
           cat >> "$RELEASE_NOTES" <<'EOF'
 
-          Linux installation verified on Ubuntu 24.04 with systemd and Codex CLI 0.163.0:
+          Verified with Codex CLI 0.163.0 on Linux/systemd and Intel and Apple Silicon macOS/launchd:
           fresh install, login, authenticated APIs, static assets, upgrade, rollback,
           restart, stop/start, configuration and session-directory marker preservation.
           This verifies installation/runtime startup; no real account login or model inference was tested.
@@ -253,17 +364,18 @@ jobs:
           report.runUrl=`${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
           fs.writeFileSync(path,JSON.stringify(report,null,2)+'\n');
           NODE
-          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" "$RUNNER_TEMP/runtime-installation-verification.json"
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" "$RUNNER_TEMP/runtime-installation-verification.json" \
+            "$RUNNER_TEMP/macos-x64.json" "$RUNNER_TEMP/macos-arm64.json"
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git tag -a "runtime/v$VERSION" "$GITHUB_SHA" -F "$RUNNER_TEMP/runtime-installation-verification.json"
           git push origin "refs/tags/runtime/v$VERSION"
 
       - name: Save release verification record
-        if: always() && steps.version.outputs.version != ''
+        if: always() && needs.build.outputs.version != ''
         shell: bash
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.build.outputs.version }}
           JOB_STATUS: ${{ job.status }}
           STEP_RESULTS: ${{ toJSON(steps) }}
         run: |
@@ -273,6 +385,7 @@ jobs:
           const read=path=>fs.existsSync(path)?fs.readFileSync(path,'utf8'):null;
           const report={version:process.env.VERSION,sourceCommit:process.env.GITHUB_SHA,status:process.env.JOB_STATUS,
             runUrl:`${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,
+            gates:{linux:'passed',macosIntel:'passed',macosArm:'passed'},
             steps:Object.fromEntries(Object.entries(JSON.parse(process.env.STEP_RESULTS)).map(([key,value])=>[key,value.outcome])),
             installation:JSON.parse(read(process.env.RUNNER_TEMP+'/runtime-installation-verification.json')??'null')};
           if(report.status!=='success')report.diagnostics=(read(process.env.RUNNER_TEMP+'/release-installation.log')??read(process.env.RUNNER_TEMP+'/release-tests.log')??'').split('\n').slice(-120).join('\n');
