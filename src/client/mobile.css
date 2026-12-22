@@ -1,0 +1,185 @@
+/* Shared destinations; keep the bottom edge free for the composer inside a conversation. */
+.mainNavigation, .mainNavigation button, .shortcutTrigger, .shortcutList button,
+.activityToast, .activityToast a, .activityToast button, .runRow { display: flex; align-items: center; }
+.mainNavigation { gap: 4px; }
+.mainNavigation button, .shortcutTrigger, .drawerUtility button, .noticeRead, .activityToast button {
+  min-height: 44px; border: 0; background: transparent; color: var(--ui-secondary); font-size: 13px;
+}
+.mainNavigation button { position: relative; justify-content: center; gap: 7px; padding: 0 15px; border-radius: 12px; white-space: nowrap; }
+.mainNavigation button[aria-current], .mainNavigation button:hover, .shortcutTrigger:hover { color: var(--ui-accent); background: var(--ui-accent-soft); }
+.mainNavigation b { padding: 0 5px; border-radius: 10px; color: var(--ui-accent-ink); background: var(--ui-accent); line-height: 17px; font-size: 11px; }
+.drawerUtility { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.drawerUtility button { display: flex; justify-content: center; align-items: center; gap: 6px; white-space: nowrap; }
+.taskCenter { width: min(100%, 820px); min-width: 0; margin: 0 auto; display: grid; align-content: start; gap: 12px; }
+.taskCenter .managementHeader { margin-bottom: 6px; }
+.taskCenter .managementHeader h2 { flex: none; }
+.taskCenter select { min-width: 0; width: auto; max-width: 44%; margin-left: auto; min-height: 44px; padding: 0 10px; border: 1px solid var(--ui-line); border-radius: 12px; background: var(--ui-surface); color: var(--ui-text); text-overflow: ellipsis; font-size: 16px; }
+.activityTabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 4px; border-radius: 14px; background: var(--ui-surface); }
+.taskCenterModes { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; padding: 4px; border-radius: 14px; background: var(--ui-surface); }
+.taskCenterModes button { min-height: 44px; padding: 0 8px; color: var(--ui-secondary); font-size: 14px; border-radius: 10px; border: 0; background: transparent; }
+.taskCenterModes [aria-selected=true] { color: var(--ui-text); background: var(--ui-raised); }
+.taskGroupWorkspace { min-width: 0; padding: 4px 0; }
+.activityTabs button { min-height: 44px; padding: 0; color: var(--ui-secondary); font-size: 14px; border-radius: 10px; border: 0; background: transparent; }
+.activityTabs [aria-pressed=true] { color: var(--ui-text); background: var(--ui-raised); }
+.runRow { min-width: 0; gap: 12px; padding: 15px; color: var(--ui-text); background: var(--ui-surface); border-radius: 15px; text-decoration: none; }
+.runRow:hover, .shortcutList button:hover { background: var(--ui-raised); }
+.runRow > div { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.runRow strong, .runRow small, .activityToast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runRow strong { font-weight: 550; font-size: 16px; }
+.runRow small { color: var(--ui-secondary); font-size: 13px; }
+.runRow .statusBadge { flex: none; }
+.runRow .completed, .runRow .running { color: var(--ui-accent); background: var(--ui-accent-soft); }
+.runRow .waiting_approval, .runRow .waiting_user { color: var(--ui-amber); background: var(--ui-amber-soft); }
+.runRow .failed { color: var(--ui-red); background: var(--ui-red-soft); }
+.activityEmpty { display: grid; justify-items: center; gap: 10px; padding: 56px 12px; color: var(--ui-secondary); text-align: center; font-size: 14px; }
+.activityEmpty strong { font-size: 17px; color: var(--ui-text); }
+.activityEmpty p { margin: 0; line-height: 1.7; }
+.activityEmpty .uiIcon { width: 32px; height: 32px; color: var(--ui-accent); margin-bottom: 8px; }
+.activityHint, .deviceHint { margin: 4px 0; color: var(--ui-secondary); line-height: 1.7; font-size: 13px; }
+.activityHint { border-top: 1px solid var(--ui-line); padding-top: 16px; }
+.deviceHint[role=alert] { color: var(--ui-red); }
+.noticeRead { justify-self: end; color: var(--ui-accent); padding: 0 4px; }
+.activityToast, .offlineBanner { position: fixed; top: calc(var(--app-top, 0px) + env(safe-area-inset-top) + 10px); left: 50%; transform: translateX(-50%); z-index: 50; width: min(400px, 92vw); border: 1px solid var(--ui-line); border-radius: 15px; background: var(--ui-raised); box-shadow: 0 6px 24px #0004; font-size: 14px; }
+.activityToast a { flex: 1; min-width: 0; min-height: 48px; gap: 10px; padding-left: 14px; color: var(--ui-text); text-decoration: none; }
+.activityToast a .uiIcon, .runRow > .uiIcon { color: var(--ui-accent); }
+.activityToast button { justify-content: center; width: 44px; padding: 0; }
+.offlineBanner { pointer-events: none; width: fit-content; padding: 10px 16px; white-space: nowrap; color: var(--ui-amber); }
+
+/* Conversation */
+.messageItem.user { max-width: min(88%, 680px); background: var(--ui-accent-soft); padding: 11px 15px; border-radius: 20px 20px 6px 20px; }
+.messageItem.user .messageHeader strong { color: var(--ui-accent); }
+.messageItem.agent .messageHeader strong { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.messageItem.agent .messageHeader strong::before { content: '>_'; padding: 4px; color: var(--ui-accent); font: 600 12px/1.2 monospace; border-radius: 7px; background: var(--ui-accent-soft); }
+.messageItem .markdownContent { line-height: 1.7; }
+.composerStatus { margin-block: -6px; }
+.shortcutTrigger { gap: 5px; margin-left: auto; padding: 0 8px; border-radius: 10px; }
+.shortcutTrigger .uiIcon { width: 16px; }
+.shortcutList { display: grid; gap: 6px; }
+.shortcutList button { border: 0; border-radius: 12px; padding: 12px; min-height: 50px; gap: 10px; background: var(--ui-surface); color: var(--ui-text); font-size: 16px; }
+.shortcutList button .uiIcon { color: var(--ui-accent); }
+.shortcutList button .uiIcon:last-child { margin-left: auto; color: var(--ui-secondary); }
+.taskInput { border-radius: 22px; padding: 7px; }
+.taskInputPlus, .sendButton { border-radius: 50%; }
+.taskInputPlus { background: var(--ui-raised); }
+.sendButton .uiIcon { width: 24px; height: 24px; stroke-width: 2.4; }
+.sendButton:disabled { color: var(--ui-secondary); background: var(--ui-raised); opacity: .75; }
+
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .appShell.withNavigation { --nav-height: 62px; padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 12px); }
+  .appShell:not(.withNavigation) .mainNavigation { display: none; }
+  .withNavigation .mainNavigation {
+    position: fixed; z-index: 30; inset: auto 0 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0;
+    border-top: 1px solid var(--ui-line); background: var(--ui-surface);
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .mainNavigation button, .mainNavigation button[aria-current], .mainNavigation button:hover {
+    height: var(--nav-height); padding: 0; flex-direction: column; gap: 3px; background: transparent; font-size: 12px; line-height: 1.25;
+  }
+  .mainNavigation .uiIcon { width: 23px; height: 23px; }
+  .mainNavigation button[aria-current] { font-weight: 600; }
+  .mainNavigation b { position: absolute; top: 5px; left: calc(50% + 8px); min-width: 17px; }
+  .taskCenter { gap: 10px; }
+  .taskCenter .managementHeader { margin: 0; }
+  .activityTabs button { font-size: 13px; }
+  .messageItem.user { max-width: 92%; }
+  .drawerUtility button { padding-inline: 2px; gap: 5px; }
+}
+@media (max-height: 500px) and (pointer: coarse) {
+  .appShell.withNavigation { --nav-height: 46px; }
+  .withNavigation .mainNavigation button { flex-direction: row; gap: 7px; }
+  .mainNavigation b { left: calc(50% + 33px); }
+}
+.profileSummary { display: flex; align-items: center; gap: 12px; }
+.profileSummary .accountAvatar { width: 44px; height: 44px; background: var(--ui-accent-soft); color: var(--ui-accent); }
+.profileSummary > div { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.profileSummary small { color: var(--ui-secondary); }
+/* Host selection uses a controlled popover instead of the browser's native select sheet. */
+.hostPicker { z-index: 10; }
+.hostPickerNative { position: absolute; inset: 0; width: 100% !important; height: 100% !important; opacity: 0; pointer-events: none; }
+.hostPickerButton { width: 100%; min-width: 0; min-height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 0; border-radius: inherit; padding: 8px 12px 8px 42px; color: var(--ui-text); background: transparent; text-align: left; cursor: pointer; }
+.hostPickerButton > span { min-width: 0; display: grid; gap: 3px; overflow: hidden; }
+.hostPickerButton strong, .hostPickerButton span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hostPickerButton small { color: var(--ui-secondary); font-size: 11px; }
+.hostPickerButton > .uiIcon { flex: none; color: var(--ui-secondary); }
+.hostPickerMenu { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; right: 0; max-height: min(360px, calc(100dvh - 140px)); overflow-y: auto; display: grid; gap: 4px; padding: 6px; border: 1px solid var(--ui-line); border-radius: 14px; background: var(--ui-raised); box-shadow: 0 14px 36px #0008; }
+.hostPickerOption { min-width: 0; min-height: 48px; display: grid; grid-template-columns: 22px minmax(0, 1fr) 20px; align-items: center; gap: 8px; border: 0; border-radius: 9px; padding: 6px 8px; color: var(--ui-text); background: transparent; text-align: left; }
+.hostPickerOption:hover, .hostPickerOption.selected { background: var(--ui-accent-soft); }
+.hostPickerOption > span { min-width: 0; display: grid; gap: 2px; }
+.hostPickerOption strong, .hostPickerOption small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hostPickerOption small { color: var(--ui-secondary); font-size: 11px; }
+.hostPickerOption > b { color: var(--ui-accent); }
+@media (max-width: 767px) {
+  .hostPickerButton { min-height: 58px; }
+  .hostPickerMenu { top: calc(100% + 8px); }
+}
+.markdownCodeHeader, .mermaidHeader { min-height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 10px 5px 12px; border-bottom: 1px solid var(--ui-line); color: var(--ui-secondary); font-size: 12px; }
+.mermaidActions { min-width: 0; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.messageCopyControl { margin-left: auto; opacity: .78; }
+.messageCopyControl:hover, .messageCopyControl:focus-visible { opacity: 1; }
+.markdownCopyControl { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 9px; border: 1px solid var(--ui-line); border-radius: 8px; color: var(--ui-secondary); background: var(--ui-raised); font-size: 12px; cursor: pointer; }
+.markdownCodeHeader button, .mermaidHeader button { min-height: 32px; padding: 4px 9px; border: 1px solid var(--ui-line); border-radius: 8px; color: var(--ui-secondary); background: var(--ui-raised); font-size: 12px; }
+.markdownCopyControl:hover, .markdownCopyControl:focus-visible, .markdownCodeHeader button:hover, .mermaidHeader button:hover { color: var(--ui-accent); border-color: var(--ui-accent); }
+.markdownCodeHeader span { text-transform: lowercase; }
+.markdownContent h4, .markdownContent h5, .markdownContent h6 { margin: 18px 0 7px; font-weight: 600; line-height: 1.5; }
+.markdownContent h4 { font-size: 16px; } .markdownContent h5 { font-size: 15px; } .markdownContent h6 { font-size: 14px; color: var(--ui-secondary); }
+.markdownContent hr { margin: 22px 0; border: 0; border-top: 1px solid var(--ui-line); }
+.markdownContent li { padding-left: 2px; }
+.markdownContent li.taskListItem { list-style: none; margin-left: -20px; display: flex; align-items: flex-start; gap: 8px; }
+.markdownContent li.taskListItem input { width: 16px; height: 16px; margin-top: 6px; accent-color: var(--ui-accent); }
+.markdownTableWrap { max-width: 100%; margin: 16px 0; overflow-x: auto; border: 1px solid var(--ui-line); border-radius: 12px; }
+.markdownTable { width: 100%; min-width: 420px; border-collapse: collapse; font-size: 14px; line-height: 1.6; }
+.markdownTable th, .markdownTable td { padding: 10px 12px; border-bottom: 1px solid var(--ui-line); border-right: 1px solid var(--ui-line); vertical-align: top; text-align: left; }
+.markdownTable th { color: var(--ui-text); background: var(--ui-raised); font-weight: 600; }
+.markdownTable tr:last-child td { border-bottom: 0; } .markdownTable th:last-child, .markdownTable td:last-child { border-right: 0; }
+.mermaidDiagram { margin: 16px 0; border: 1px solid var(--ui-line); border-radius: 12px; overflow: hidden; background: var(--ui-surface); }
+.mermaidSvg { max-width: 100%; overflow: auto; padding: 14px; background: #1a1d1e; }
+.mermaidSvg svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.mermaidLoading, .mermaidFallback { padding: 14px; color: var(--ui-secondary); font-size: 13px; }
+.mermaidFallback .markdownCode { margin: 10px 0 0; }
+
+@media (max-width: 599px) {
+  .projectCardMain { min-height: 118px; padding: 14px; }
+  .projectCardActions { padding-top: 8px; }
+  .projectOverviewHeading h3 { font-size: 17px; }
+  .projectSelectedTitle strong { font-size: 17px; }
+}
+
+/* Background-task host filter: use an in-page popover instead of the mobile browser's native select sheet. */
+.taskCenterHeading { min-width: 0; display: grid; gap: 2px; }
+.taskCenterHeading h2 { margin: 0; color: var(--ui-text); font-size: 20px; }
+.taskCenterHeading p { margin: 0; color: var(--ui-secondary); font-size: 11px; line-height: 1.45; }
+.activityHostFilter { position: relative; z-index: 12; flex: 0 0 auto; min-width: 132px; max-width: 190px; border: 1px solid var(--ui-line); border-radius: 12px; background: var(--ui-surface); }
+.activityHostFilterNative { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.activityHostFilterButton { width: 100%; min-width: 0; min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 0; border-radius: inherit; padding: 6px 10px 6px 12px; color: var(--ui-text); background: transparent; text-align: left; }
+.activityHostFilterButton > span { min-width: 0; display: grid; gap: 2px; }
+.activityHostFilterButton strong, .activityHostFilterButton small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activityHostFilterButton strong { font-size: 13px; font-weight: 600; }
+.activityHostFilterButton small { color: var(--ui-secondary); font-size: 10px; }
+.activityHostFilterButton > .uiIcon { flex: none; color: var(--ui-secondary); }
+.activityHostFilterMenu { position: absolute; z-index: 30; top: calc(100% + 7px); right: 0; width: min(280px, calc(100vw - 32px)); max-height: min(360px, calc(100dvh - 150px)); overflow-y: auto; display: grid; gap: 4px; padding: 6px; border: 1px solid var(--ui-line); border-radius: 14px; background: var(--ui-raised); box-shadow: 0 14px 36px #0008; }
+.activityHostFilterOption { min-width: 0; min-height: 48px; display: grid; grid-template-columns: minmax(0, 1fr) 20px; align-items: center; gap: 8px; border: 0; border-radius: 9px; padding: 6px 9px; color: var(--ui-text); background: transparent; text-align: left; }
+.activityHostFilterOption:hover, .activityHostFilterOption.selected { background: var(--ui-accent-soft); }
+.activityHostFilterOption > span { min-width: 0; display: grid; gap: 2px; }
+.activityHostFilterOption strong, .activityHostFilterOption small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activityHostFilterOption strong { font-size: 13px; }
+.activityHostFilterOption small { color: var(--ui-secondary); font-size: 11px; }
+.activityHostFilterOption > b { color: var(--ui-accent); text-align: center; }
+.taskCenterExplain { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--ui-line); border-radius: 13px; color: var(--ui-secondary); background: var(--ui-surface); }
+.taskCenterExplain > .uiIcon { flex: none; width: 20px; height: 20px; margin-top: 1px; color: var(--ui-accent); }
+.taskCenterExplain strong { display: block; margin-bottom: 3px; color: var(--ui-text); font-size: 13px; }
+.taskCenterExplain p { margin: 0; line-height: 1.6; font-size: 12px; }
+@media (max-width: 599px) {
+  .taskCenter .managementHeader { align-items: center; }
+  .taskCenterHeading { flex: 1 1 auto; }
+  .activityHostFilter { min-width: 126px; max-width: 146px; }
+}
+
+.taskCenterBenefits { margin: 8px 0 0; padding-left: 18px; color: var(--ui-secondary); font-size: 12px; line-height: 1.7; }
+.taskCenterBenefits li::marker { color: var(--ui-accent); }
+@media (max-width: 599px) {
+  .projectOverviewTools { align-items: stretch; flex-direction: column; }
+  .projectOverviewTools .ghostButton { width: 100%; }
+  .projectOverviewToggle { padding-inline: 4px; }
+  .projectOverviewCount { text-align: right; }
+  .sessionPickerList { max-height: 38dvh; }
+}

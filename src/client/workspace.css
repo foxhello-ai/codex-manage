@@ -12,6 +12,9 @@
   --ui-amber: #edc27d;
   --ui-amber-soft: #3a3022;
   --ui-red: #eda49c;
+  --ui-red-soft: #402929;
+  --ui-ssh: #c2b8ee;
+  --ui-ssh-soft: #302e42;
   color: var(--ui-text);
   background: var(--ui-bg);
   color-scheme: dark;
@@ -36,28 +39,69 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .topbarActions .logoutButton { width: auto; white-space: nowrap; }
 
 /* The home page is one library at every size; a sidebar is only used in a conversation. */
-.sessionLibrary { min-width: 0; width: min(1080px, 100%); display: grid; align-content: start; gap: 24px; margin: 0 auto; padding: 48px 40px 56px; }
-.sessionLibraryHeading { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-.sessionLibraryHeading h2 { margin: 0 0 8px; color: var(--ui-text); font-size: 34px; font-weight: 600; letter-spacing: -1px; line-height: 1.2; }
-.sessionLibraryHeading .muted { margin: 0; color: var(--ui-secondary); font-size: 14px; line-height: 1.6; }
-.sessionBrowserControls { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
-.searchForm { min-width: 0; width: 320px; display: grid; grid-template-columns: 20px minmax(0, 1fr) 44px; align-items: center; gap: 6px; border: 1px solid var(--ui-line); border-radius: 12px; padding: 0 0 0 14px; color: var(--ui-secondary); background: var(--ui-surface); }
-.searchForm:focus-within { border-color: #648b77; }
-.searchForm input { min-width: 0; min-height: 46px; border: 0; border-radius: 0; padding: 0 4px; color: var(--ui-text); background: transparent; font-size: 16px; outline: 0; }
-.searchForm .iconButton { width: 44px; min-width: 44px; height: 44px; border: 0; border-radius: 10px; padding: 0; color: var(--ui-secondary); background: transparent; font-size: 19px; }
-.sessionViewTabs { order: -1; min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; border: 1px solid var(--ui-line); border-radius: 12px; padding: 4px; background: var(--ui-surface); }
-.sessionViewTabs button { min-width: 0; min-height: 44px; border: 0; border-radius: 8px; padding: 8px 14px; color: var(--ui-secondary); background: transparent; font-size: 13px; font-weight: 400; white-space: nowrap; }
-.sessionViewTabs button.active { color: var(--ui-text); background: #343b37; box-shadow: 0 1px 4px #0003; font-weight: 550; }
+.sessionLibrary { min-width: 0; width: min(1080px, 100%); display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 22px; margin: 0 auto; padding: 40px 40px 56px; }
+.sessionLibraryHeading, .sessionLibraryHeading > div { display: flex; align-items: center; gap: 12px; }
+.sessionLibraryHeading { justify-content: space-between; }
+.sessionLibraryHeading > div { flex-wrap: wrap; row-gap: 2px; }
+.sessionLibraryHeading h2 { margin: 0; color: var(--ui-text); font-size: 30px; font-weight: 600; letter-spacing: -.6px; line-height: 1.25; }
+.sessionLibraryHeading .muted { margin: 0; color: var(--ui-secondary); font-size: 13px; line-height: 1.6; }
+.sessionBrowserControls { min-width: 0; display: flex; align-items: center; gap: 12px; }
+.hostSelectControl, .searchForm, .sessionViewTabs, .directoryModes {
+  min-width: 0;
+  display: grid;
+  align-items: center;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-surface);
+  color: var(--ui-secondary);
+}
+.hostSelectControl { position: relative; flex: 0 1 250px; margin-left: auto; }
+.hostSelectControl > .uiIcon { position: absolute; width: 18px; pointer-events: none; }
+.hostSelectControl > .uiIcon:first-child { left: 14px; color: var(--ui-accent); }
+.hostSelectControl.ssh > .uiIcon:first-child { color: var(--ui-ssh); }
+.hostSelectControl > .uiIcon:last-child { right: 12px; }
+.hostSelectControl select {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  padding: 0 38px 0 42px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--ui-text);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.hostSelectControl option { background: var(--ui-surface); color: var(--ui-text); }
+.searchForm { width: 30%; margin-left: auto; grid-template-columns: 20px minmax(0, 1fr) 44px; gap: 6px; padding-left: 14px; }
+.hostSelectControl + .searchForm { margin-left: 0; }
+.searchForm:focus-within, .hostSelectControl:focus-within { border-color: var(--ui-accent); }
+.searchForm input { min-width: 0; min-height: 48px; border: 0; border-radius: 0; padding: 0 4px; color: var(--ui-text); background: transparent; font-size: 16px; outline: 0; }
+.searchForm input::placeholder { color: var(--ui-secondary); }
+.searchForm .iconButton { width: 44px; min-width: 44px; height: 44px; border: 0; border-radius: 10px; padding: 0; color: var(--ui-secondary); background: transparent; }
+.searchForm .uiIcon { width: 18px; }
+.sessionViewTabs, .directoryModes { gap: 2px; padding: 2px; }
+.sessionViewTabs { order: -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.directoryModes { grid-template-columns: repeat(2, minmax(0, 1fr)); background: var(--ui-bg); }
+.sessionViewTabs button, .directoryModes button { min-width: 0; min-height: 44px; border: 0; border-radius: 9px; padding: 8px 12px; color: var(--ui-secondary); background: transparent; font-size: 13px; font-weight: 400; white-space: nowrap; }
+.sessionViewTabs button.active, .directoryModes button[aria-pressed="true"] { color: var(--ui-accent); background: var(--ui-accent-soft); font-weight: 600; }
 .newSessionButton { flex-shrink: 0; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid transparent; border-radius: 12px; padding: 10px 16px; color: var(--ui-accent-ink); background: var(--ui-accent); font-size: 14px; font-weight: 550; }
 .newSessionButton .uiIcon { width: 18px; height: 18px; }
 .sessionBrowserControls.compact { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; gap: 14px; }
-.compact .searchForm { width: 100%; }
+.compact .searchForm, .compact .hostSelectControl { width: 100%; }
 .compact .sessionViewTabs { order: 0; gap: 0; padding: 3px; border: 0; }
 .compact .sessionViewTabs button { padding: 8px 2px; font-size: 12px; }
 .workspaceSidebar > .newSessionButton, .mobileDrawerSessionBrowser > .newSessionButton { width: 100%; color: var(--ui-text); border-color: var(--ui-line); background: var(--ui-raised); }
 .sessionList, .sessionWorkspaceGroup, .taskSessionGroups { min-width: 0; display: grid; gap: 16px; }
 .workspaceFilterRow { min-width: 0; display: grid; gap: 8px; }
-.workspaceFilterRow > label { color: var(--ui-secondary); font-size: 12px; }
+.workspaceFilterRow > label, .workspaceFilterLabel { color: var(--ui-secondary); font-size: 12px; }
+.projectFilterHeading { min-width: 0; display: flex; align-items: end; justify-content: space-between; gap: 12px; }
+.projectFilterHeading > div { min-width: 0; display: grid; gap: 3px; }
+.projectFilterHeading strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-text); font-size: 18px; font-weight: 600; }
+.projectFilterHeading small { flex: none; color: var(--ui-secondary); font-size: 12px; }
 .workspaceSelectControl { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 44px 44px; gap: 4px; }
 .workspaceSelectControl select { min-width: 0; width: 100%; min-height: 44px; padding: 6px 10px; border: 1px solid var(--ui-line); border-radius: 10px; background: var(--ui-surface); font-size: 16px; }
 .copyPathButton { width: 44px; min-width: 44px; min-height: 44px; padding: 0; color: var(--ui-secondary); background: var(--ui-surface); font-size: 20px; }
@@ -73,7 +117,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .sessionItem { position: relative; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: start; gap: 8px; border: 0; border-bottom: 1px solid var(--ui-line); border-radius: 0; padding: 4px 0; color: var(--ui-text); background: transparent; }
 .sessionItem.selected { background: var(--ui-surface); border-radius: 12px; }
 .sessionMain { min-width: 0; }
-.sessionOpenButton { width: 100%; min-width: 0; min-height: 44px; display: grid; gap: 9px; border: 0; border-radius: 10px; padding: 16px 12px; color: var(--ui-text); background: transparent; font-weight: 400; text-align: left; overflow-wrap: anywhere; }
+.sessionOpenButton { width: 100%; min-width: 0; min-height: 44px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; border: 0; border-radius: 10px; padding: 14px 12px; color: var(--ui-text); background: transparent; font-weight: 400; text-align: left; overflow-wrap: anywhere; }
 .sessionTitleRow { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sessionTitleText { flex: 1 1 140px; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 16px; font-weight: 550; line-height: 1.55; letter-spacing: -.15px; }
 .titleEditButton { width: 44px; min-width: 44px; min-height: 44px; display: grid; place-items: center; border: 0; border-radius: 10px; margin-top: 10px; padding: 0; color: var(--ui-secondary); background: transparent; }
@@ -81,9 +125,16 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .titleEditInput { min-width: 0; margin: 14px 0; font-size: 16px; }
 .sessionSummary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 0; color: var(--ui-secondary); font-size: 14px; font-weight: 400; line-height: 1.65; overflow-wrap: anywhere; }
 .sessionLibrary .sessionSummary { -webkit-line-clamp: 1; }
-.sessionMeta { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; color: #8c9892; font-size: 12px; font-weight: 400; line-height: 1.6; overflow-wrap: anywhere; }
-.sessionMeta > span { min-width: 0; display: inline-flex; align-items: center; gap: 6px; }
-.sessionMeta .uiIcon { width: 14px; height: 14px; }
+.sessionOpenButton time, .sessionMeta { color: var(--ui-secondary); font-size: 12px; font-weight: 400; line-height: 1.6; }
+.sessionOpenButton time { white-space: nowrap; }
+.sessionMeta, .sessionFolder, .sessionHostBadge { min-width: 0; display: flex; align-items: center; gap: 5px; }
+.sessionMeta { gap: 12px; }
+.sessionHostBadge { width: fit-content; max-width: 52%; padding: 2px 7px; border-radius: 6px; color: var(--ui-accent); background: var(--ui-accent-soft); font-size: 12px; line-height: 1.5; }
+.sessionHostBadge.ssh { color: var(--ui-ssh); background: var(--ui-ssh-soft); }
+.sessionHostBadge span, .sessionFolder span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sessionHostBadge .uiIcon, .sessionFolder .uiIcon { width: 14px; height: 14px; }
+.detailTitleContent .detailEyebrow { display: flex; align-items: center; gap: 8px; }
+.detailTitleContent .sessionHostBadge { max-width: 66%; }
 .sessionActions { min-width: 0; }
 .sessionId { display: none; }
 .remarkHint { margin: 0; color: var(--ui-secondary); font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
@@ -313,11 +364,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 /* Desktop library and conversation use the same type, surfaces and spacing. */
 @media (min-width: 768px) {
   .appShell.desktopWorkspaceShell .content { width: 100%; max-width: none; min-height: 0; margin: 0; padding: 0; gap: 0; }
-  .sessionLibrary .sessionOpenButton { grid-template-columns: minmax(0, 1fr) 170px; column-gap: 32px; padding: 20px 16px; }
+  .sessionLibrary .sessionOpenButton { grid-template-columns: minmax(0, 1fr) auto; column-gap: 20px; padding: 16px 12px; }
   .sessionLibrary .sessionOpenButton > * { grid-column: 1; }
-  .sessionLibrary .sessionOpenButton > .sessionMeta { grid-column: 2; grid-row: 1 / span 2; flex-direction: column; align-items: start; justify-content: center; gap: 8px; }
+  .sessionLibrary .sessionOpenButton > time { grid-column: 2; grid-row: 1; align-self: center; }
   .sessionLibrary .sessionTitleText { -webkit-line-clamp: 1; }
-  .sessionLibrary .titleEditButton { margin-top: 16px; }
+  .sessionLibrary .titleEditButton { margin-top: 6px; }
   .workspaceSidebar .sessionOpenButton { padding: 14px 8px; gap: 8px; }
   .workspaceSidebar .sessionTitleText { font-size: 14px; }
   .workspaceSidebar .sessionSummary { font-size: 12px; }
@@ -327,25 +378,42 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .workspaceSidebar .sessionItem { gap: 0; }
 }
 
+@media (min-width: 768px) and (max-width: 960px) {
+  .sessionLibrary { padding-inline: 24px; }
+  .sessionLibrary .sessionViewTabs button { padding-inline: 8px; }
+  .sessionLibrary .searchForm { width: 26%; }
+}
+@media (max-width: 359px) {
+  .sessionLibrary .sessionOpenButton time { font-size: 11px; }
+  .sessionMeta .uiIcon { display: none; }
+}
 /* Mobile and touch landscape use the visual viewport, including keyboard changes. */
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .appShell.desktopWorkspaceShell .content { width: 100%; min-height: 0; padding: 0; gap: 0; }
   .topbar { min-height: calc(64px + env(safe-area-inset-top)); padding: calc(10px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left)); }
   .topbarActions .iconButton { width: 44px; padding: 0; }
   .logoutButton > span { display: none; }
-  .sessionLibrary { gap: 22px; padding: 28px max(20px, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
+  .sessionLibrary { gap: 14px; padding: 20px max(16px, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
   .sessionLibraryHeading { gap: 12px; }
-  .sessionLibraryHeading h2 { font-size: 30px; }
+  .sessionLibraryHeading h2 { font-size: 26px; }
   .sessionLibraryHeading .muted { font-size: 13px; }
   .sessionLibraryHeading .newSessionButton { gap: 5px; padding-inline: 12px; font-size: 13px; }
-  .sessionBrowserControls { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; gap: 16px; }
-  .searchForm { width: 100%; }
+  .sessionBrowserControls { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .searchForm, .hostSelectControl { width: 100%; }
+  .hostSelectControl select { font-size: 16px; }
   .sessionViewTabs { order: 0; }
   .sessionViewTabs button { padding-inline: 6px; }
   .sessionOpenButton { padding: 16px 4px; }
   .sessionTitleText { font-size: 17px; }
   .sessionItem.selected .sessionOpenButton { padding-left: 12px; }
-  .sessionMeta { justify-content: space-between; }
+  .sessionLibrary .sessionItem { grid-template-columns: minmax(0, 1fr); }
+  .sessionLibrary .sessionActions { position: absolute; right: 0; top: 8px; }
+  .sessionLibrary .titleEditButton { margin: 0; }
+  .sessionLibrary .titleEditInput { width: calc(100% - 48px); }
+  .sessionLibrary .sessionOpenButton { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
+  .sessionLibrary .sessionTitleRow, .sessionLibrary .sessionSummary { grid-column: 1 / -1; padding-right: 40px; }
+  .sessionLibrary .sessionOpenButton > time { grid-column: 2; grid-row: auto; align-self: center; }
+  .sessionMeta { gap: 8px; }
   .sessionItem { gap: 4px; }
   .sessionSummary { font-size: 14px; }
   .titleEditButton { color: #7e8a84; }
@@ -389,9 +457,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 @media (min-width: 600px) and (max-height: 500px) and (pointer: coarse) {
   .sessionLibrary { gap: 16px; padding-top: 20px; padding-bottom: 20px; }
   .sessionLibraryHeading h2 { margin-bottom: 4px; font-size: 26px; }
-  .sessionLibrary .sessionBrowserControls { display: flex; gap: 16px; }
-  .sessionLibrary .searchForm { width: min(320px, 45%); }
-  .sessionLibrary .sessionViewTabs { order: -1; flex: 1; }
+  .sessionLibrary .sessionBrowserControls { display: flex; gap: 8px; }
+  .sessionLibrary .searchForm { width: 30%; }
+  .sessionLibrary .sessionViewTabs { order: -1; flex: 1 0 224px; }
+  .sessionLibrary .sessionViewTabs button { padding-inline: 2px; font-size: 12px; }
   .sessionLibrary .sessionTitleText { -webkit-line-clamp: 1; }
 }
 
@@ -423,3 +492,74 @@ html[data-compact-height="true"] .historyContent { padding-bottom: 12px; }
   .composerPermissionButton:hover:not(:disabled), .mobileModelMenuRow:hover:not(:disabled),
   .mobileModelOption:hover:not(:disabled) { background: var(--ui-raised); }
 }
+
+/* Project browsing uses cards for orientation, then a focused session list. */
+.projectOverview { min-width: 0; display: grid; gap: 12px; }
+.projectOverviewHeading { min-width: 0; display: flex; align-items: end; justify-content: space-between; gap: 12px; }
+.projectOverviewHeading > div { min-width: 0; display: grid; gap: 3px; }
+.projectOverviewHeading h3 { margin: 0; color: var(--ui-text); font-size: 18px; font-weight: 600; }
+.projectOverviewHeading small { flex: none; color: var(--ui-secondary); font-size: 12px; }
+.projectGrid { min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.projectCard { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; border: 1px solid var(--ui-line); border-radius: 16px; background: var(--ui-surface); transition: border-color .16s ease, background .16s ease, box-shadow .16s ease; }
+.projectCard.selected { border-color: var(--ui-accent); background: var(--ui-accent-soft); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-accent) 20%, transparent); }
+.projectCardMain { min-width: 0; min-height: 132px; display: grid; align-content: start; gap: 9px; border: 0; border-radius: 15px 0 0 15px; padding: 16px; color: var(--ui-text); background: transparent; text-align: left; }
+.projectCardMain:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -3px; }
+.projectCardTopline { min-width: 0; display: flex; align-items: center; gap: 8px; }
+.projectCardTopline .uiIcon { flex: none; width: 18px; color: var(--ui-accent); }
+.projectCardTopline strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 600; }
+.projectCardPath { min-width: 0; overflow: hidden; color: var(--ui-secondary); text-overflow: ellipsis; white-space: nowrap; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.projectCardMeta { color: var(--ui-secondary); font-size: 12px; line-height: 1.5; }
+.projectCardActions { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 8px 10px 0; }
+.projectCardActions .iconButton { width: 44px; min-width: 44px; min-height: 44px; border: 0; border-radius: 10px; color: var(--ui-secondary); background: transparent; font-size: 18px; }
+.projectSelectedHeader { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.projectSelectedTitle { min-width: 0; display: grid; gap: 3px; }
+.projectSelectedTitle strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-text); font-size: 18px; font-weight: 600; }
+.projectSelectedTitle small { color: var(--ui-secondary); font-size: 12px; }
+.projectSessionGroup { gap: 12px; }
+.projectSessionGroup .workspacePath { margin-top: -2px; }
+@media (max-width: 620px) {
+  .projectGrid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Keep a large project library compact: the selected project remains visible while the directory index can fold away. */
+.projectOverviewHeading { min-width: 0; }
+.projectOverviewToggle { width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 0; border-radius: 12px; padding: 8px 10px; color: var(--ui-text); background: transparent; text-align: left; }
+.projectOverviewToggle:hover { background: var(--ui-surface); }
+.projectOverviewToggle > span:first-child { min-width: 0; display: grid; gap: 3px; }
+.projectOverviewToggle strong { font-size: 18px; font-weight: 600; }
+.projectOverviewCount { flex: none; color: var(--ui-secondary); font-size: 12px; }
+.projectOverviewCount b { display: inline-block; margin-left: 6px; color: var(--ui-accent); font-size: 16px; }
+.projectOverviewTools { display: flex; align-items: center; gap: 10px; margin: 4px 0 12px; }
+.projectOverviewTools input { min-width: 0; flex: 1; min-height: 44px; border: 1px solid var(--ui-line); border-radius: 11px; padding: 0 12px; color: var(--ui-text); background: var(--ui-surface); font-size: 14px; }
+.projectOverviewTools input:focus { border-color: var(--ui-accent); outline: 0; }
+.projectOverviewTools .ghostButton { flex: none; min-height: 44px; white-space: nowrap; }
+.projectCard.pinned { border-color: color-mix(in srgb, var(--ui-accent) 55%, var(--ui-line)); }
+.projectPinnedMark { flex: none; color: var(--ui-amber); font-size: 13px; }
+.projectEmpty { margin: 12px 0; color: var(--ui-secondary); font-size: 13px; }
+
+.sessionPicker { min-width: 0; display: grid; gap: 8px; }
+.sessionPickerSelected { display: grid; gap: 3px; padding: 10px 12px; border: 1px solid var(--ui-line); border-radius: 11px; background: var(--ui-surface); }
+.sessionPickerSelected strong, .sessionPickerSelected small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sessionPickerSelected strong { font-size: 14px; font-weight: 600; }
+.sessionPickerSelected small { color: var(--ui-secondary); font-size: 12px; }
+.sessionPickerSearch { min-width: 0; display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: 7px; border: 1px solid var(--ui-line); border-radius: 11px; padding: 0 11px; background: var(--ui-surface); }
+.sessionPickerSearch:focus-within { border-color: var(--ui-accent); }
+.sessionPickerSearch .uiIcon { width: 17px; color: var(--ui-secondary); }
+.sessionPickerSearch input { min-width: 0; min-height: 44px; border: 0; outline: 0; color: var(--ui-text); background: transparent; font-size: 14px; }
+.sessionPickerList { max-height: min(320px, 42dvh); overflow-y: auto; display: grid; align-content: start; gap: 6px; padding: 2px; }
+.sessionPickerGroup { overflow: hidden; border: 1px solid var(--ui-line); border-radius: 11px; background: var(--ui-surface); }
+.sessionPickerGroupToggle { width: 100%; min-width: 0; min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 0; padding: 8px 11px; color: var(--ui-text); background: transparent; text-align: left; }
+.sessionPickerGroupToggle:hover { background: var(--ui-raised); }
+.sessionPickerGroupToggle > span { min-width: 0; display: grid; gap: 3px; }
+.sessionPickerGroupToggle strong, .sessionPickerGroupToggle small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sessionPickerGroupToggle strong { font-size: 13px; }
+.sessionPickerGroupToggle small { color: var(--ui-secondary); font-size: 11px; }
+.sessionPickerGroupToggle b { flex: none; color: var(--ui-secondary); }
+.sessionPickerOptions { border-top: 1px solid var(--ui-line); padding: 4px; }
+.sessionPickerOption { width: 100%; min-width: 0; min-height: 42px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 0; border-radius: 8px; padding: 7px 9px; color: var(--ui-text); background: transparent; text-align: left; }
+.sessionPickerOption:hover, .sessionPickerOption.selected { color: var(--ui-accent-ink); background: var(--ui-accent); }
+.sessionPickerOption span, .sessionPickerOption small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sessionPickerOption span { min-width: 0; font-size: 13px; }
+.sessionPickerOption small { flex: none; color: var(--ui-secondary); font-size: 11px; }
+.sessionPickerOption.selected small { color: color-mix(in srgb, var(--ui-accent-ink) 72%, transparent); }
+.sessionPickerNative { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }

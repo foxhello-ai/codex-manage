@@ -1,73 +1,68 @@
-const CACHE_NAME = "codex-manage-app-shell-v1";
-const APP_SHELL_URL = "/";
-
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) => cache.add(APP_SHELL_URL))
-      .then(() => self.skipWaiting())
-  );
+const CACHE_NAME = "codex-manage-app-shell-v4";
+const SHELL = "/";
+self.addEventListener("install", event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const shell = await fetch(SHELL, { cache: "reload" });
+    if (!shell.ok) throw new Error("Could not load app shell");
+    const html = await shell.clone().text();
+    const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"?]+\.(?:js|css))"/g)].map(match => match[1]);
+    await cache.addAll([...new Set(assets)]);
+    await cache.put(SHELL, shell);
+    await self.skipWaiting();
+  })());
 });
-
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(
-        keys
-          .filter((key) => key.startsWith("codex-manage-app-shell-") && key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
-      ))
-      .then(() => self.clients.claim())
-  );
+self.addEventListener("activate", event => {
+  event.waitUntil((async () => {
+    for (const key of await caches.keys()) {
+      if (key.startsWith("codex-manage-app-shell-") && key !== CACHE_NAME) await caches.delete(key);
+    }
+    await self.clients.claim();
+  })());
 });
-
-self.addEventListener("fetch", (event) => {
+self.addEventListener("fetch", event => {
   const request = event.request;
-  if (request.method !== "GET") return;
-
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname === "/api" || url.pathname.startsWith("/api/")) return;
-
+  if (request.method !== "GET" || url.origin !== self.location.origin || /^\/api(?:\/|$)/.test(url.pathname)) return;
   if (request.mode === "navigate") {
-    event.respondWith(handleNavigation(event));
-    return;
-  }
-
-  if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/branding/")) {
-    event.respondWith(cacheFirst(event));
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      try {
+        const response = await fetch(request);
+        if (response.ok && response.headers.get("content-type")?.includes("text/html")) await cache.put(SHELL, response.clone());
+        return response;
+      } catch { return await cache.match(SHELL) || Response.error(); }
+    })());
+  } else if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/branding/")) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(request);
+      if (cached && url.pathname.startsWith("/assets/")) return cached;
+      try {
+        const response = await fetch(request);
+        if (response.ok) await cache.put(request, response.clone());
+        return response;
+      } catch { return cached || Response.error(); }
+    })());
   }
 });
-
-async function handleNavigation(event) {
-  const cache = await caches.open(CACHE_NAME);
-  const cachedShell = await cache.match(APP_SHELL_URL);
-  const update = fetch(event.request)
-    .then(async (response) => {
-      if (response.ok && response.type === "basic") {
-        await Promise.all([
-          cache.put(APP_SHELL_URL, response.clone()),
-          cache.put(event.request, response.clone())
-        ]);
-      }
-      return response;
-    })
-    .catch(() => cachedShell);
-
-  if (cachedShell) {
-    event.waitUntil(update.catch(() => undefined));
-    return cachedShell;
-  }
-  return update;
-}
-
-async function cacheFirst(event) {
-  const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(event.request);
-  if (cached) return cached;
-
-  const response = await fetch(event.request);
-  if (response.ok && response.type === "basic") {
-    event.waitUntil(cache.put(event.request, response.clone()));
-  }
-  return response;
-}
+self.addEventListener("push", event => {
+  const item = event.data?.json();
+  const labels = { approval: "有请求等待处理", completed: "任务已完成", failed: "任务未完成", disconnected: "主机连接异常" };
+  if (!item || !Object.hasOwn(labels, item.kind)) return;
+  const path = item.sessionId ? `/${encodeURIComponent(item.sessionId)}?${new URLSearchParams({ host: item.hostId })}` : "/settings/hosts";
+  event.waitUntil(self.registration.showNotification("Codex Manage", {
+    body: labels[item.kind], tag: item.id, data: { path }
+  }));
+});
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const target = new URL(event.notification.data?.path || "/tasks", self.location.origin);
+    if (target.origin !== self.location.origin) return;
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const existing = windows.find(client => client.url === target.href);
+    if (existing) return existing.focus();
+    return self.clients.openWindow(target.href);
+  })());
+});

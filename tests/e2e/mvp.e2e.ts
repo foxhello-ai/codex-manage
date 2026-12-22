@@ -181,7 +181,7 @@ test("session list, detail deep link, websocket, and settings are usable", async
   } else {
     await page.getByRole("button", { name: "打开设置和诊断" }).click();
   }
-  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page).toHaveURL(/\/settings(?:\?host=local)?$/);
   await expect(page.getByRole("heading", { name: "设置和诊断" })).toBeVisible();
   await expect(page.getByRole("region", { name: "系统健康状态" })).toContainText("运行正常");
   await expect(page.getByText(/codex-cli \d+\.\d+\.\d+/)).toBeVisible();

@@ -7,8 +7,17 @@ describe("session routes", () => {
     expect(parseSessionRoute("")).toEqual({ kind: "list" });
   });
 
+  it("reserves tasks and retains the selected host in shareable thread links", () => {
+    expect(parseSessionRoute("/tasks")).toEqual({ kind: "tasks" });
+    expect(buildSessionDetailPath("same", "remote&other")).toBe("/same?host=remote%26other");
+  });
+
   it("parses the reserved settings path", () => {
     expect(parseSessionRoute("/settings")).toEqual({ kind: "settings" });
+  });
+
+  it("parses the host management path", () => {
+    expect(parseSessionRoute("/settings/hosts")).toEqual({ kind: "hosts" });
   });
 
   it("parses and decodes one session path segment", () => {

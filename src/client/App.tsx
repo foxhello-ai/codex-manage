@@ -1,24 +1,28 @@
+import { ActivityToast, TaskCenter, useActivity } from "./Activity";
+import { DeviceSettings, disablePush, renewPush } from "./DeviceSettings";
 import { parseQuestionReplies } from "../shared/desktopQuestions";
 import { DesktopQuestionsPanel } from "./DesktopQuestionsPanel";
 import { CSSProperties, ChangeEvent, ClipboardEvent, FormEvent, Fragment, KeyboardEvent, PointerEvent, ReactNode, RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ApiRequestError, attachSessionToTask, branchSession, continueSessionFromHistory, createCollaborator, createSession, createTask, createTaskSession, getCollaborators, getHealthStatus, getLoginAccounts, getMe, getModels, getPublicConfig, getSessionDetail, getSessionRuntime, getSessionWebSocketUrl, getSessions, getTask, getTasks, login, logout, reloadRuntime, resumeSession, sendSessionInput, submitApproval, updateCollaboratorGrants, updateCollaboratorStatus, updateSessionMetadata, updateSessionModel, updateTask, uploadSessionAttachment, type UploadedSessionAttachment } from "../shared/api";
-import type { ApprovalDecision, ApprovalSummary, Collaborator, HealthStatus, LoginAccount, ModelCatalogResponse, PublicConfig, RuntimeSnapshot, SessionBranchMode, SessionDetail, SessionModelState, SessionPermissionMode, SessionSummary, SessionStatus, SessionTurnItem, TaskDetail, TaskSummary, UpdateModelSelectionInput, UserIdentity, UserSession, WebSessionEvent } from "../shared/models";
+import { ApiRequestError, attachSessionToTask, branchSession, continueSessionFromHistory, createCollaborator, createSession, createTask, createTaskSession, getCollaborators, getHealthStatus, getHostHealth, getLoginAccounts, getMe, getModels, getPublicConfig, getSessionDetail, getSessionRuntime, getSessionWebSocketUrl, getSessions, getTask, getTasks, login, logout, reconnectHost, recoverTask, reloadRuntime, resumeSession, sendSessionInput, submitApproval, updateCollaboratorGrants, updateCollaboratorStatus, updateSessionMetadata, updateSessionModel, updateTask, uploadSessionAttachment, type UploadedSessionAttachment } from "../shared/api";
+import type { ApprovalDecision, ApprovalSummary, Collaborator, HealthStatus, HostSummary, LoginAccount, ModelCatalogResponse, PublicConfig, RuntimeSnapshot, SessionBranchMode, SessionDetail, SessionModelState, SessionPermissionMode, SessionSummary, SessionStatus, SessionTurnItem, TaskDetail, TaskSummary, UpdateModelSelectionInput, UserIdentity, UserSession, WebSessionEvent } from "../shared/models";
 import { ModelSelector } from "./ModelSelector";
 import { BottomSheet } from "./BottomSheet";
 import { useVisualViewport } from "./useVisualViewport";
 import { UiIcon } from "./UiIcon";
 import { modelStateAfterRuntimeSnapshot, modelSwitchDisabledReason } from "./modelSelection";
 import { findRetryContextForTurn, findRetryContextFromFailedTurns, isCommentaryPhase, isFinalAnswerPhase, isTaskSendShortcut, isUnmaterializedThreadHistoryError, type RetryContext } from "./sessionInteractions";
-import { buildSessionDetailPath, parseSessionRoute, type SessionRoute } from "./sessionRoute";
+import { buildSessionDetailPath, hostQuery, parseSessionRoute, type SessionRoute } from "./sessionRoute";
 import { stripAmbientBrowserContext } from "../shared/messageText";
 import { clearBootstrapSession, readBootstrapSession, writeBootstrapSession } from "./bootstrapSession";
 import { mergeSessionHistory, mergeDesktopTurns } from "./sessionHistory";
 import type { DesktopHistoryPage } from "../shared/desktopQuestions";
 import { InteractionCard } from "./InteractionCard";
+import { CopyTextControl, MarkdownContent } from "./MarkdownRenderer";
+import { HostPicker } from "./HostPicker";
 
 type LoadState = "loading" | "ready" | "error";
 type WebSocketStatus = "idle" | "connecting" | "connected" | "disconnected";
-type DashboardView = "list" | "settings" | "members" | "detail" | "invalid";
+type DashboardView = "tasks" | "list" | "settings" | "hosts" | "members" | "detail" | "invalid";
 type SessionListMode = "workspace" | "task" | "recent";
 
 type LiveCommand = {
@@ -64,7 +68,27 @@ type SendInputOptions = {
 };
 
 
+// Keep unsent text in this tab only. Do not persist conversations to browser storage.
+const drafts = new Map<string, string>();
+
+function useOnline() {
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const sync = () => setOnline(navigator.onLine);
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
+    return () => {
+      window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
+    };
+  }, []);
+  return online;
+}
+
 export function App() {
+  const online = useOnline();
+  const [configFailed, setConfigFailed] = useState(false);
+  const [offlineStart] = useState(!navigator.onLine);
   useVisualViewport();
   const [bootstrapSession] = useState(() => readBootstrapSession());
   const [loadState, setLoadState] = useState<LoadState>(bootstrapSession ? "ready" : "loading");
@@ -85,7 +109,7 @@ export function App() {
 
         setLoadState("ready");
         if (me.authenticated && me.user?.role !== "child") {
-          void getPublicConfig().then((value) => { if (!cancelled) setConfig(value); }).catch(() => undefined);
+          void getPublicConfig().then((value) => { if (!cancelled) setConfig(value); }).catch(() => { if (!cancelled) setConfigFailed(true); });
         }
       } catch (caught) {
         if (cancelled) return;
@@ -105,16 +129,24 @@ export function App() {
     setSession(nextSession);
     writeBootstrapSession(nextSession);
     setLoadState("ready");
-    if (nextSession.user?.role !== "child") void getPublicConfig().then(setConfig).catch(() => undefined);
+    if (nextSession.user?.role !== "child") void getPublicConfig().then(setConfig).catch(() => setConfigFailed(true));
   }
 
   async function handleLogout() {
+    if (session?.user?.role === "owner") await disablePush().catch(() => undefined);
     const nextSession = await logout();
     setSession(nextSession);
+    drafts.clear();
     clearBootstrapSession();
+    setConfigFailed(false);
     setConfig(null);
   }
 
+  useEffect(() => {
+    if (online && (offlineStart || loadState === "error" || configFailed)) location.reload();
+  }, [online]);
+
+  if (!online && (offlineStart || !session?.authenticated)) return <Shell title="Codex Manage">当前离线，恢复网络后将重新连接。</Shell>;
   if (loadState === "loading") {
     return <Shell title="Codex Manage">正在载入...</Shell>;
   }
@@ -127,6 +159,13 @@ export function App() {
     return <LoginView onLoggedIn={handleLoggedIn} />;
   }
 
+  const requestedHost = new URLSearchParams(location.search).get("host");
+  if (requestedHost !== null && session.user?.role !== "child") {
+    if (!config && !configFailed && online) return <Shell title="Codex Manage">正在确认执行主机…</Shell>;
+    if ([".", ".."].includes(requestedHost) || !config?.hosts?.some(host => host.id === requestedHost)) {
+      return <Shell title="Codex Manage"><p role="alert">{config ? "该主机已移除或未配置" : "暂时无法确认执行主机"}</p><a className="ghostButton" href="/">返回会话列表</a></Shell>;
+    }
+  }
   return <Dashboard user={session.user ?? ownerFallbackIdentity()} config={config} onLogout={handleLogout} />;
 }
 
@@ -166,7 +205,7 @@ function LoginView({
         <div>
           <p className="eyebrow">Codex Manage</p>
           <h1 id="login-title">登录管理台</h1>
-          <p className="muted">管理本机 Codex 会话、恢复任务和处理审批。</p>
+          <p className="muted">管理本机与 SSH 会话，查看任务进度并处理审批。</p>
         </div>
 
         <form className="loginForm" onSubmit={handleSubmit}>
@@ -231,17 +270,31 @@ function Dashboard({
   onLogout: () => Promise<void>;
 }) {
   const [initialRoute] = useState(() => parseSessionRoute(window.location.pathname));
-  const safeInitialRoute = user.role === "child" && (initialRoute.kind === "settings" || initialRoute.kind === "members")
+  const safeInitialRoute = user.role === "child" && (initialRoute.kind === "tasks" || initialRoute.kind === "settings" || initialRoute.kind === "hosts" || initialRoute.kind === "members")
     ? ({ kind: "list" } as const)
     : initialRoute;
   const [currentConfig, setCurrentConfig] = useState(config);
   const [health, setHealth] = useState<HealthStatus | null>(null);
-  const [loadingDiagnostics, setLoadingDiagnostics] = useState(safeInitialRoute.kind === "settings" && user.role === "owner");
+  const [hostHealth, setHostHealth] = useState<Record<string, HealthStatus>>({});
+  const [loadingDiagnostics, setLoadingDiagnostics] = useState((safeInitialRoute.kind === "settings" || safeInitialRoute.kind === "hosts") && user.role === "owner");
   const [reloadingRuntime, setReloadingRuntime] = useState(false);
+  const [reconnectingHostId, setReconnectingHostId] = useState<string | null>(null);
   const [diagnosticsError, setDiagnosticsError] = useState<string | null>(null);
   const [runtimeReloadNotice, setRuntimeReloadNotice] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const hosts = currentConfig?.hosts ?? [];
+  const taskRuntimeIssue = hosts
+    .filter((host) => host.appServer.status !== "ready" || !host.appServer.initialized)
+    .map((host) => `${host.name}：${host.appServer.lastError ?? host.codexVersionError ?? host.connection?.lastError ?? "Codex app-server 未就绪"}`)
+    .join("；") || null;
+  const [activeHostId, setActiveHostId] = useState<string | undefined>(() =>
+    user.role === "owner" ? new URLSearchParams(location.search).get("host") || config?.defaultHostId : undefined);
+  const online = useOnline();
+  const activity = useActivity(user.role === "owner" && !!currentConfig?.activityEnabled);
+  useEffect(() => {
+    if (user.role === "owner" && currentConfig?.pushPublicKey) void renewPush().catch(() => undefined);
+  }, [currentConfig?.pushPublicKey, user.role]);
   const [search, setSearch] = useState("");
   const [sessionCursor, setSessionCursor] = useState<string | null>(null);
   const [loadingMoreSessions, setLoadingMoreSessions] = useState(false);
@@ -252,6 +305,7 @@ function Dashboard({
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [creatingSessionWorkspace, setCreatingSessionWorkspace] = useState<string | null>(null);
   const [sessionDirectories, setSessionDirectories] = useState<string[] | null>(null);
+  const directoryRequestRef = useRef<AbortController | null>(null);
   const [loadingSessionDirectories, setLoadingSessionDirectories] = useState(false);
   const [createSessionDirectory, setCreateSessionDirectory] = useState<string | null>(null);
   const [createSessionError, setCreateSessionError] = useState<string | null>(null);
@@ -319,11 +373,16 @@ function Dashboard({
 
   const selectedSession = sessions.find((session) => isSameSession(session, selectedSessionId))
     ?? (isSameSession(sessionDetail, selectedSessionId) ? sessionDetail : null);
+  const selectedHost = hosts.find((host) => host.id === (selectedSession?.hostId ?? activeHostId));
+  function hostForSession(sessionId: string): string | undefined {
+    if (sessionDetailRef.current && isSameSession(sessionDetailRef.current, sessionId)) return sessionDetailRef.current.hostId ?? activeHostId;
+    return sessions.find((session) => isSameSession(session, sessionId))?.hostId ?? activeHostId;
+  }
   const currentModelState = runtime && runtime.status !== "history"
     ? runtime.modelSelection
     : sessionDetail?.modelState ?? runtime?.modelSelection ?? emptyModelState();
 
-  async function loadSessions(nextSearch = searchRef.current, appendCursor?: string) {
+  async function loadSessions(nextSearch = searchRef.current, appendCursor?: string, hostIdOverride = activeHostId) {
     sessionListRequestRef.current?.abort();
     const controller = new AbortController();
     sessionListRequestRef.current = controller;
@@ -333,7 +392,7 @@ function Dashboard({
     try {
       const paginated = sessionListModeRef.current === "recent" && !nextSearch.trim();
       const response = await getSessions(nextSearch, {
-        paginated, ...(paginated ? { limit: 30, cursor: appendCursor } : {}), signal: controller.signal
+        paginated, ...(paginated ? { limit: 30, cursor: appendCursor } : {}), signal: controller.signal, hostId: hostIdOverride
       });
       if (controller.signal.aborted) return;
       setSessions((current) => appendCursor
@@ -349,16 +408,16 @@ function Dashboard({
 
   function handleListModeChange(mode: SessionListMode) {
     if (mode === sessionListModeRef.current) return;
+    if (mode === "task") return;
     sessionListModeRef.current = mode;
     setSessionListMode(mode);
     void loadSessions(searchRef.current);
-    if (mode === "task" && user.role === "owner" && !tasksLoadedRef.current) void loadTasks();
   }
 
   async function loadTasks() {
     setLoadingTasks(true);
     try {
-      const response = await getTasks();
+      const response = await getTasks(activeHostId);
       setTasks(response.tasks);
       tasksLoadedRef.current = true;
       setTaskError(null);
@@ -372,13 +431,34 @@ function Dashboard({
     setDiagnosticsError(null);
 
     try {
-      const [nextConfig, nextHealth] = await Promise.all([getPublicConfig(), getHealthStatus()]);
+      const nextConfig = await getPublicConfig();
+      const configuredHosts = nextConfig.hosts ?? [];
+      const healthResults = await Promise.all(configuredHosts.map(async (host) => {
+        try { return [host.id, await getHostHealth(host.id)] as const; }
+        catch { return [host.id, null] as const; }
+      }));
+      const nextHostHealth = Object.fromEntries(healthResults.filter((entry): entry is readonly [string, HealthStatus] => entry[1] !== null));
+      const nextHealth = nextHostHealth[nextConfig.defaultHostId ?? ""] ?? await getHealthStatus();
       setCurrentConfig(nextConfig);
+      setHostHealth(nextHostHealth);
       setHealth(nextHealth);
     } catch (caught) {
       setDiagnosticsError(caught instanceof Error ? caught.message : "诊断信息加载失败");
     } finally {
       setLoadingDiagnostics(false);
+    }
+  }
+
+  async function handleReconnectHost(hostId: string) {
+    setReconnectingHostId(hostId);
+    setDiagnosticsError(null);
+    try {
+      await reconnectHost(hostId);
+      await loadDiagnostics();
+    } catch (caught) {
+      setDiagnosticsError(caught instanceof Error ? caught.message : "远程主机重连失败");
+    } finally {
+      setReconnectingHostId(null);
     }
   }
 
@@ -397,8 +477,41 @@ function Dashboard({
   }
 
   useEffect(() => {
-    if (config) setCurrentConfig(config);
+    if (!config) return;
+    setCurrentConfig(config);
+    const configuredHosts = config.hosts ?? [];
+    if (configuredHosts.length) {
+      // Never silently redirect a deep link for a removed host to the local runtime.
+      setActiveHostId(current => current ?? config.defaultHostId ?? configuredHosts[0].id);
+    }
   }, [config]);
+
+  function handleHostChange(hostId: string) {
+    if (hostId === activeHostId) return;
+    if (viewMode === "detail") handleBackToList();
+    window.history.replaceState(null, "", "/" + hostQuery(hostId));
+    setModelCatalog(null);
+    setModelCatalogError(null);
+    directoryRequestRef.current?.abort();
+    setLoadingSessionDirectories(false);
+    setCreateSessionError(null);
+    setSessions([]);
+    setSearch("");
+    setActiveHostId(hostId);
+    setSelectedSessionId(null);
+    setSessionDetail(null);
+    setRuntime(null);
+    setPendingApprovals([]);
+    setLiveMessages([]);
+    setLiveCommands([]);
+    setSessionCursor(null);
+    setSessionDirectories(null);
+    tasksLoadedRef.current = false;
+    setTasks([]);
+    sessionListModeRef.current = "recent";
+    setSessionListMode("recent");
+    void loadSessions("", undefined, hostId);
+  }
 
   useEffect(() => {
     const generation = currentConfig?.runtimeReload?.generation ?? 0;
@@ -448,19 +561,28 @@ function Dashboard({
     if (safeInitialRoute.kind === "detail") {
       void refreshCurrentSession(safeInitialRoute.sessionId);
     }
-    if (safeInitialRoute.kind === "settings" && user.role === "owner") {
+    if ((safeInitialRoute.kind === "settings" || safeInitialRoute.kind === "hosts") && user.role === "owner") {
       void loadDiagnostics();
     }
   }, []);
 
   useEffect(() => {
+    if (viewMode === "tasks" && user.role === "owner" && !tasksLoadedRef.current) void loadTasks();
+  }, [viewMode, user.role]);
+
+  useEffect(() => {
     function handlePopState() {
+      const host = new URLSearchParams(location.search).get("host") || currentConfig?.defaultHostId;
+      if (user.role === "owner" && host !== activeHostId) {
+        window.location.reload();
+        return;
+      }
       applySessionRoute(parseSessionRoute(window.location.pathname));
     }
 
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
+  }, [activeHostId, currentConfig?.defaultHostId, user.role]);
 
   useEffect(() => {
     selectedSessionIdRef.current = selectedSessionId;
@@ -527,7 +649,7 @@ function Dashboard({
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("pageshow", handlePageShow);
     };
-  }, []);
+  }, [activeHostId]);
 
   useEffect(() => {
     liveMessagesRef.current = liveMessages;
@@ -595,10 +717,10 @@ function Dashboard({
     try {
       const current = sessionDetailRef.current?.id === sessionId ? sessionDetailRef.current : null;
       const history = { turnLimit: 20, turnCursor: options.turnCursor, historyVersion: options.turnCursor ? undefined : current?.historyPage?.version ?? undefined };
-      const requestKey = JSON.stringify([sessionId, includeTurns, history]);
+      const requestKey = JSON.stringify([hostForSession(sessionId), sessionId, includeTurns, history]);
       let request = sessionDetailRequestsRef.current.get(requestKey);
       if (!request) {
-        request = getSessionDetail(sessionId, includeTurns, history);
+        request = getSessionDetail(sessionId, includeTurns, history, hostForSession(sessionId));
         sessionDetailRequestsRef.current.set(requestKey, request);
         void request.then(() => {
           if (sessionDetailRequestsRef.current.get(requestKey) === request) {
@@ -719,7 +841,7 @@ function Dashboard({
   async function loadRuntime(sessionId: string, options: { silent?: boolean } = {}): Promise<RuntimeSnapshot | null> {
     if (!options.silent) setRuntimeError(null);
     try {
-      const response = await getSessionRuntime(sessionId);
+      const response = await getSessionRuntime(sessionId, hostForSession(sessionId));
       if (selectedSessionIdRef.current !== sessionId) return null;
       syncRuntimeSnapshot(response.runtime);
       if (response.approvals) syncApprovals(response.approvals, response.runtime.eventSeq);
@@ -790,7 +912,7 @@ function Dashboard({
     setLoadingModels(true);
     setModelCatalogError(null);
     try {
-      const response = await getModels(forceRefresh);
+      const response = await getModels(forceRefresh, activeHostId);
       setModelCatalog(response);
       if (response.stale && response.lastError) setModelCatalogError(response.lastError);
     } catch (caught) {
@@ -818,7 +940,7 @@ function Dashboard({
     setUpdatingModel(true);
     setModelActionError(null);
     try {
-      const response = await updateSessionModel(sessionId, input);
+      const response = await updateSessionModel(sessionId, input, hostForSession(sessionId));
       if (selectedSessionIdRef.current !== sessionId) return;
       syncRuntimeSnapshot(response.runtime);
       setSessionDetail((current) => current && isSameSession(current, sessionId)
@@ -1115,12 +1237,25 @@ function Dashboard({
   }
 
   function applySessionRoute(route: SessionRoute) {
+    setDrawerOpen(false);
+    if (user.role !== "owner" && route.kind !== "detail" && route.kind !== "invalid") route = { kind: "list" };
+    if (route.kind === "tasks") {
+      setRouteError(null);
+      setViewMode("tasks");
+      return;
+    }
     if (route.kind === "list") {
       setRouteError(null);
       setViewMode("list");
       return;
     }
 
+    if (route.kind === "hosts") {
+      setRouteError(null);
+      setViewMode("hosts");
+      if (user.role === "owner") void loadDiagnostics();
+      return;
+    }
     if (route.kind === "settings") {
       if (user.role !== "owner") {
         setViewMode("list");
@@ -1160,8 +1295,8 @@ function Dashboard({
   }
 
   function handleSelectSession(session: SessionSummary) {
-    const path = buildSessionDetailPath(session.id);
-    if (window.location.pathname !== path) window.history.pushState(null, "", path);
+    const path = buildSessionDetailPath(session.id, session.hostId ?? activeHostId);
+    if (window.location.pathname + window.location.search !== path) window.history.pushState(null, "", path);
     applySessionRoute({ kind: "detail", sessionId: session.id });
   }
 
@@ -1176,13 +1311,13 @@ function Dashboard({
     setCreatingSessionWorkspace(workspace);
     setCreateSessionError(null);
     try {
-      const response = await createSession(workspace);
+      const response = await createSession(workspace, activeHostId);
       setSessions((current) => upsertSession(current, response.session));
       syncRuntimeSnapshot(response.runtime);
       await loadSessions("");
       setSessions((current) => upsertSession(current, response.session));
-      const path = buildSessionDetailPath(response.threadId);
-      if (window.location.pathname !== path) window.history.pushState(null, "", path);
+      const path = buildSessionDetailPath(response.threadId, activeHostId);
+      if (window.location.pathname + window.location.search !== path) window.history.pushState(null, "", path);
       applySessionRoute({ kind: "detail", sessionId: response.threadId });
       setCreateSessionDirectory(null);
     } catch (caught) {
@@ -1201,7 +1336,7 @@ function Dashboard({
     if (!name.trim() || creatingTask) return;
     setCreatingTask(true);
     try {
-      const response = await createTask(name);
+      const response = await createTask(name, activeHostId);
       setTasks((current) => [response.task, ...current]);
       setCreateTaskDialogOpen(false);
     } catch (caught) {
@@ -1213,7 +1348,7 @@ function Dashboard({
 
   async function handleToggleTask(task: TaskSummary) {
     try {
-      const response = await updateTask(task.id, { pinned: !task.pinned });
+      const response = await updateTask(task.id, { pinned: !task.pinned }, activeHostId);
       setTasks((current) => current.map((item) => item.id === task.id ? response.task : item));
     } catch (caught) {
       setTaskError(caught instanceof Error ? caught.message : "任务更新失败");
@@ -1222,7 +1357,7 @@ function Dashboard({
 
   async function handleAttachSession(task: TaskSummary, selected: SessionSummary) {
     try {
-      const response = await attachSessionToTask(task.id, selected.id);
+      const response = await attachSessionToTask(task.id, selected.id, hostForSession(selected.id));
       setTasks((current) => current.map((item) => item.id === task.id ? response.task : item));
     } catch (caught) {
       setTaskError(caught instanceof Error ? caught.message : "会话归属任务失败");
@@ -1230,14 +1365,24 @@ function Dashboard({
     }
   }
 
+  async function handleRecoverTask(task: TaskSummary) {
+    try {
+      const response = await recoverTask(task.id, activeHostId);
+      setTasks((current) => current.map((item) => item.id === task.id ? response.task : item));
+      setTaskError(null);
+    } catch (caught) {
+      setTaskError(caught instanceof Error ? caught.message : "后台任务恢复失败");
+    }
+  }
+
   async function handleCreateTaskSession(task: TaskSummary, workspace: string) {
     try {
-      const response = await createTaskSession(task.id, workspace);
+      const response = await createTaskSession(task.id, workspace, activeHostId);
       setTasks((current) => current.map((item) => item.id === task.id ? response.task : item));
       setSessions((current) => upsertSession(current, response.session));
       handleSelectSession(response.session);
     } catch (caught) {
-      setTaskError(caught instanceof Error ? caught.message : "任务会话创建失败");
+      setTaskError(caught instanceof Error ? caught.message : "分组会话创建失败");
       throw caught;
     }
   }
@@ -1248,18 +1393,19 @@ function Dashboard({
   }
 
   useEffect(() => {
-    if (!selectedSessionId) {
+    if (!selectedSessionId || viewMode !== "detail") {
       setWsStatus("idle");
       return;
     }
 
     let closed = false;
     let reconnectTimer: number | undefined;
-    const socket = new WebSocket(getSessionWebSocketUrl(selectedSessionId, lastEventSeqRef.current));
+    const socket = new WebSocket(getSessionWebSocketUrl(selectedSessionId, lastEventSeqRef.current, hostForSession(selectedSessionId)));
     setWsStatus("connecting");
 
-    socket.addEventListener("open", () => setWsStatus("connected"));
+    socket.addEventListener("open", () => { if (!closed) setWsStatus("connected"); });
     socket.addEventListener("message", (message) => {
+      if (closed) return;
       const event = JSON.parse(String(message.data)) as WebSessionEvent;
       if (event.type === "snapshot") {
         const payload = event.payload as Record<string, unknown>;
@@ -1283,14 +1429,14 @@ function Dashboard({
       setWsStatus("disconnected");
       reconnectTimer = window.setTimeout(() => setWsReconnectKey((key) => key + 1), 1500);
     });
-    socket.addEventListener("error", () => setWsStatus("disconnected"));
+    socket.addEventListener("error", () => { if (!closed) setWsStatus("disconnected"); });
 
     return () => {
       closed = true;
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       socket.close();
     };
-  }, [selectedSessionId, wsReconnectKey]);
+  }, [selectedSessionId, wsReconnectKey, viewMode, activeHostId]);
 
   async function handleSendInput(text: string, attachmentPaths?: string[]) {
     if (!selectedSessionId) return;
@@ -1329,7 +1475,7 @@ function Dashboard({
     setLiveMessages((current) => [...current.filter(item => item.id !== messageId), localMessage]);
     try {
       const external = runtime?.threadId === sessionId && runtime.executionSource === "external_queue";
-      const response = await sendSessionInput(sessionId, text, external ? undefined : nextPermissionMode, messageId, options.attachmentPaths, external);
+      const response = await sendSessionInput(sessionId, text, external ? undefined : nextPermissionMode, messageId, options.attachmentPaths, external, hostForSession(sessionId));
       if (selectedSessionIdRef.current !== sessionId) return;
       const acknowledgedMessages = bindLiveMessageToTurn(
         updateLiveMessageDeliveryStatus(liveMessagesRef.current, messageId,
@@ -1378,14 +1524,14 @@ function Dashboard({
     setRuntimeError(null);
     setSessionNotice(null);
     try {
-      const response = await branchSession(sourceSessionId, mode);
+      const response = await branchSession(sourceSessionId, mode, hostForSession(sourceSessionId));
       if (selectedSessionIdRef.current !== sourceSessionId) return;
 
       setSessions((current) => upsertSession(current, response.session));
       void loadSessions(search);
       const nextSessionId = response.session.id;
-      const path = buildSessionDetailPath(nextSessionId);
-      if (window.location.pathname !== path) window.history.pushState(null, "", path);
+      const path = buildSessionDetailPath(nextSessionId, activeHostId);
+      if (window.location.pathname + window.location.search !== path) window.history.pushState(null, "", path);
       applySessionRoute({ kind: "detail", sessionId: nextSessionId });
       syncRuntimeSnapshot(response.runtime);
 
@@ -1445,14 +1591,14 @@ function Dashboard({
         sourceTitle: sourceSession.title,
         text: continuationContext.text,
         permissionMode
-      });
+      }, hostForSession(sourceSessionId));
       if (selectedSessionIdRef.current !== sourceSessionId) return;
 
       setSessions((current) => upsertSession(current, response.session));
       void loadSessions(search);
       const nextSessionId = response.session.id;
-      const path = buildSessionDetailPath(nextSessionId);
-      if (window.location.pathname !== path) window.history.pushState(null, "", path);
+      const path = buildSessionDetailPath(nextSessionId, activeHostId);
+      if (window.location.pathname + window.location.search !== path) window.history.pushState(null, "", path);
       applySessionRoute({ kind: "detail", sessionId: nextSessionId });
       syncRuntimeSnapshot(response.runtime);
 
@@ -1492,7 +1638,7 @@ function Dashboard({
     }
 
     try {
-      const response = await resumeSession(selectedSessionId, nextMode);
+      const response = await resumeSession(selectedSessionId, nextMode, hostForSession(selectedSessionId));
       syncRuntimeSnapshot(response.runtime);
     } catch (caught) {
       setRuntimeError(caught instanceof Error ? caught.message : "权限模式切换失败");
@@ -1504,7 +1650,7 @@ function Dashboard({
   async function handleSubmitApproval(approval: ApprovalSummary, decision: ApprovalDecision, answers?: Record<string, string[]>) {
     setRuntimeError(null);
     try {
-      const response = await submitApproval(approval.threadId, approval.id, decision, answers);
+      const response = await submitApproval(approval.threadId, approval.id, decision, answers, hostForSession(approval.threadId));
       resolvedApprovalIdsRef.current.add(approval.id);
       setPendingApprovals((current) => current.filter((item) => item.id !== approval.id));
       if (response.runtime) syncRuntimeSnapshot(response.runtime);
@@ -1534,53 +1680,75 @@ function Dashboard({
   }
 
   function handleBackToList() {
-    if (window.location.pathname !== "/") window.history.pushState(null, "", "/");
+    if (window.location.pathname !== "/") window.history.pushState(null, "", "/" + hostQuery(activeHostId));
     setRouteError(null);
     setDrawerOpen(false);
     setViewMode("list");
   }
 
+  function handleOpenTasks() {
+    if (user.role !== "owner") return;
+    if (window.location.pathname !== "/tasks") window.history.pushState(null, "", "/tasks" + hostQuery(activeHostId));
+    applySessionRoute({ kind: "tasks" });
+    if (!tasksLoadedRef.current) void loadTasks();
+  }
+
   function handleOpenSettings() {
     if (user.role !== "owner") return;
-    if (window.location.pathname !== "/settings") window.history.pushState(null, "", "/settings");
+    if (window.location.pathname !== "/settings") window.history.pushState(null, "", "/settings" + hostQuery(activeHostId));
     applySessionRoute({ kind: "settings" });
+  }
+
+  function handleOpenHosts() {
+    if (user.role !== "owner") return;
+    if (window.location.pathname !== "/settings/hosts") window.history.pushState(null, "", "/settings/hosts" + hostQuery(activeHostId));
+    applySessionRoute({ kind: "hosts" });
   }
 
   function handleOpenMembers() {
     if (user.role !== "owner") return;
-    if (window.location.pathname !== "/settings/members") window.history.pushState(null, "", "/settings/members");
+    if (window.location.pathname !== "/settings/members") window.history.pushState(null, "", "/settings/members" + hostQuery(activeHostId));
     applySessionRoute({ kind: "members" });
   }
 
   async function requestCreateSession(workspace: string) {
     setCreateSessionError(null);
     setCreateSessionDirectory(workspace);
-    if (sessionCursor && !sessionDirectories && !loadingSessionDirectories) {
+    if (!sessionDirectories && !loadingSessionDirectories) {
+      const controller = new AbortController();
+      directoryRequestRef.current = controller;
       setLoadingSessionDirectories(true);
-      try { setSessionDirectories((await getSessions()).sessions.map((item) => item.workspace)); }
-      catch (caught) { setCreateSessionError(caught instanceof Error ? caught.message : "工作目录加载失败"); }
-      finally { setLoadingSessionDirectories(false); }
+      try {
+        const result = await getSessions(undefined, { hostId: activeHostId, signal: controller.signal });
+        if (!controller.signal.aborted) setSessionDirectories(result.sessions.map((item) => item.workspace));
+      } catch (caught) {
+        if (!controller.signal.aborted) setCreateSessionError(caught instanceof Error ? caught.message : "工作目录加载失败");
+      } finally {
+        if (!controller.signal.aborted) setLoadingSessionDirectories(false);
+      }
     }
   }
 
   function renderTaskPanel() {
     return (
       <TaskPanel
+            hostId={activeHostId}
             tasks={tasks}
             loading={loadingTasks}
             sessions={sessions}
             error={taskError}
             onCreate={handleCreateTask}
             onTogglePin={handleToggleTask}
+            onRecoverTask={handleRecoverTask}
             onAttachSession={handleAttachSession}
             onCreateSession={async (task) => {
               setCreateTaskSessionHistory([]);
               setCreateTaskSessionTask(task);
               setLoadingCreateTaskSession(true);
               try {
-                setCreateTaskSessionHistory((await getTask(task.id)).task.sessions);
+                setCreateTaskSessionHistory((await getTask(task.id, activeHostId)).task.sessions);
               } catch (caught) {
-                setTaskError(caught instanceof Error ? caught.message : "任务项目目录加载失败");
+                setTaskError(caught instanceof Error ? caught.message : "分组项目目录加载失败");
                 setCreateTaskSessionTask(null);
               } finally {
                 setLoadingCreateTaskSession(false);
@@ -1595,6 +1763,9 @@ function Dashboard({
     return (
       <SessionBrowser
         sessions={sessions}
+        hosts={hosts}
+        activeHostId={activeHostId}
+        onHostChange={handleHostChange}
         tasks={tasks}
         search={search}
         loadingSessions={loadingSessions}
@@ -1621,27 +1792,30 @@ function Dashboard({
   return (
     <Shell
       title="Codex Manage"
+      mobileNavigation={user.role === "owner" && viewMode !== "detail"}
       reserveFloatingStatus={viewMode === "detail" && Boolean(selectedSession) && compactViewport}
       desktopWorkspace={viewMode === "list" || (viewMode === "detail" && !compactViewport)}
       action={(
         <div className="topbarActions">
-          {user.role === "owner" ? (
-            <button
-              className="iconButton"
-              type="button"
-              aria-label="打开设置和诊断"
-              title="设置和诊断"
-              onClick={handleOpenSettings}
-              disabled={viewMode === "settings" || viewMode === "members"}
-            >
-              <UiIcon name="settings" />
-            </button>
-          ) : null}
+          {user.role === "owner" && (
+            <nav className="mainNavigation" aria-label="主导航">
+              <button aria-current={viewMode === "list" || viewMode === "detail" ? "page" : undefined} onClick={handleBackToList}><UiIcon name="chat" />会话</button>
+              <button aria-current={viewMode === "tasks" ? "page" : undefined} onClick={handleOpenTasks} aria-label="任务" title="运行中心：跨主机查看运行中、等待审批和最近完成的请求">
+                <UiIcon name="tasks" />运行{activity.unread || activity.active ? <b>{activity.unread || activity.active}</b> : null}
+              </button>
+              <button aria-current={viewMode === "hosts" ? "page" : undefined} onClick={handleOpenHosts}><UiIcon name="ssh" />主机</button>
+              <button aria-label="打开设置和诊断" aria-current={viewMode === "settings" || viewMode === "members" ? "page" : undefined} onClick={handleOpenSettings}><UiIcon name="person" />我的</button>
+            </nav>
+          )}
           <button className="iconButton logoutButton" aria-label="登出" title="登出" onClick={onLogout}><UiIcon name="logout" /><span>登出</span></button>
         </div>
       )}
     >
-      {viewMode === "list" && user.role === "child" ? (
+      {!online && <div className="offlineBanner" role="status">网络已断开 · 恢复后自动重连</div>}
+      {online && user.role === "owner" && <ActivityToast activity={activity} hosts={hosts} />}
+      {viewMode === "tasks" && user.role === "owner" ? (
+        <TaskCenter available={currentConfig?.activityEnabled} runtimeIssue={taskRuntimeIssue} activity={activity} hosts={hosts} onBack={handleBackToList} onOpenSessionGroups={() => { if (!tasksLoadedRef.current) void loadTasks(); }} taskPanel={user.role === "owner" ? renderTaskPanel() : undefined} />
+      ) : viewMode === "list" && user.role === "child" ? (
         <ChildAccessPage sessions={sessions} loading={loadingSessions} error={sessionError} onSelect={handleSelectSession} />
       ) : viewMode === "list" ? (
         <section className={`sessionLibrary ${compactViewport ? "mobileDashboardHome" : "desktopWorkspaceHome"}`} aria-label="会话管理">{renderSessionBrowser()}</section>
@@ -1679,6 +1853,7 @@ function Dashboard({
                   <p className="detailEyebrow">
                     <span className="desktopConversationLabel">当前会话</span>
                     <span className="mobileConversationProject">{selectedSession ? workspaceDisplayName(selectedSession.workspace) : "Codex Manage"}</span>
+                    {selectedHost ? <HostBadge host={selectedHost} /> : null}
                   </p>
                   <h2 title={selectedSession?.title ?? selectedSessionId ?? "会话加载失败"}>
                     {selectedSession?.title ?? (loadingDetail ? "正在加载会话..." : "会话加载失败")}
@@ -1704,6 +1879,7 @@ function Dashboard({
               <h2 id="session-detail-title" className="srOnly">当前会话详情</h2>
               {selectedSession ? (
                 <SessionDetailPanel
+                  host={selectedHost}
                   fallbackSession={selectedSession}
                   detail={sessionDetail}
                   loading={loadingDetail}
@@ -1758,17 +1934,33 @@ function Dashboard({
           </div>
           )}
         />
+      ) : viewMode === "hosts" ? (
+        <HostManagementPage
+          config={currentConfig}
+          hostHealth={hostHealth}
+          loading={loadingDiagnostics}
+          reconnectingHostId={reconnectingHostId}
+          error={diagnosticsError}
+          onBack={handleOpenSettings}
+          onRefresh={loadDiagnostics}
+          onReconnectHost={handleReconnectHost}
+        />
       ) : viewMode === "settings" ? (
-      <SettingsPage
+        <SettingsPage
+          user={user}
           config={currentConfig}
           health={health}
+          hostHealth={hostHealth}
           loading={loadingDiagnostics}
           reloadingRuntime={reloadingRuntime}
+          reconnectingHostId={reconnectingHostId}
           error={diagnosticsError}
           reloadNotice={runtimeReloadNotice}
           onBack={handleBackToList}
           onRefresh={loadDiagnostics}
           onReloadRuntime={handleReloadRuntime}
+          onReconnectHost={handleReconnectHost}
+          onOpenHosts={handleOpenHosts}
           onOpenMembers={handleOpenMembers}
         />
       ) : viewMode === "members" ? (
@@ -1809,6 +2001,9 @@ function Dashboard({
               isOwner={user.role === "owner"}
               taskPanel={user.role === "owner" ? renderTaskPanel() : undefined}
               sessions={sessions}
+              hosts={hosts}
+              activeHostId={activeHostId}
+              onHostChange={handleHostChange}
               tasks={tasks}
               selectedSessionId={selectedSessionId}
               search={search}
@@ -1820,6 +2015,7 @@ function Dashboard({
               closeButtonRef={drawerCloseRef}
               onClose={() => setDrawerOpen(false)}
               onOpenList={handleBackToList}
+              onOpenTasks={handleOpenTasks}
               onOpenSettings={handleOpenSettings}
               onSearchChange={setSearch}
               onSearchSubmit={handleSearchSubmit}
@@ -1837,6 +2033,7 @@ function Dashboard({
 
       {createSessionDirectory !== null ? (
         <CreateSessionDialog
+          host={hosts.find((item) => item.id === activeHostId) ?? null}
           workspaces={[...new Set([...(sessionDirectories ?? []), ...sessions.map((item) => item.workspace)].filter((path) => path.trim()))]}
           loadingDirectories={loadingSessionDirectories}
           initialWorkspace={createSessionDirectory}
@@ -1897,6 +2094,8 @@ function Dashboard({
 
 const DEFAULT_VISIBLE_TURNS = 5;
 const DEFAULT_VISIBLE_GROUP_SESSIONS = 5;
+const PROJECT_PREVIEW_LIMIT = 8;
+const pinnedProjectsStorageKey = "codex-manage-pinned-projects";
 const MAX_LIVE_COMMAND_OUTPUT_CHARS = 12000;
 
 function useCompactViewport() {
@@ -1931,27 +2130,137 @@ function keepFocusInside(event: globalThis.KeyboardEvent, container: HTMLElement
   }
 }
 
+function HostManagementPage({
+  config,
+  hostHealth,
+  loading,
+  reconnectingHostId,
+  error,
+  onBack,
+  onRefresh,
+  onReconnectHost
+}: {
+  config: PublicConfig | null;
+  hostHealth: Record<string, HealthStatus>;
+  loading: boolean;
+  reconnectingHostId: string | null;
+  error: string | null;
+  onBack: () => void;
+  onRefresh: () => Promise<void>;
+  onReconnectHost: (hostId: string) => Promise<void>;
+}) {
+  const cards = (config?.hosts ?? []).map((host) => {
+    const health = hostHealth[host.id];
+    const status = host.id === reconnectingHostId ? "pending" : hostStatus(host, health);
+    return { host, health, status };
+  });
+  return (
+    <div className="hostManagementPage">
+      <header className="managementHeader">
+        <button className="iconButton" aria-label="返回设置" title="返回设置" onClick={onBack}><UiIcon name="back" /></button>
+        <h2>主机管理</h2>
+        <button className="ghostButton" type="button" onClick={() => void onRefresh()} disabled={loading}>
+          <UiIcon name="refresh" />{loading ? "检查中…" : "刷新状态"}
+        </button>
+      </header>
+      {error ? <div className="errorBanner" role="alert">{error}</div> : null}
+      <section className="connectionOverview" aria-label="连接中心概览">
+        <div className="connectionStat"><strong>{cards.length}</strong>全部主机</div>
+        {(["ready", "pending", "failed"] as const).map((state) => (
+          <div key={state} className={`connectionStat ${state}`}>
+            <strong>{cards.filter((card) => card.status === state).length}</strong>{hostStatusLabels[state]}
+          </div>
+        ))}
+      </section>
+      <section className="hostCards" aria-label="执行主机">
+        {cards.map(({ host, health, status }) => {
+          const appServer = health?.appServer ?? host.appServer;
+          const connection = health?.connection ?? host.connection;
+          const latency = health?.latencyMs ?? appServer.lastRequestLatencyMs;
+          const message = health?.error ?? connection?.lastError ?? appServer.lastError ?? host.codexVersionError;
+          return (
+            <article className="hostCard" key={host.id}>
+              <div className="hostCardHeader">
+                <HostIdentity host={host} />
+                <span className={`hostStatusPill ${status}`}>{hostStatusLabels[status]}</span>
+              </div>
+              <dl className="hostCardDetails">
+                <div><dt>Codex 版本</dt><dd>{host.codexCliVersion?.replace(/^codex-cli\s+/, "") ?? "未读取"}</dd></div>
+                <div><dt>运行状态</dt><dd>{appServerStatusLabel(appServer.status)}</dd></div>
+                <div><dt>最近延迟</dt><dd>{latency != null ? `${latency} ms` : "暂无"}</dd></div>
+                <div><dt>最近成功</dt><dd>{formatOptionalDateTime(connection?.lastSuccessAt ?? appServer.lastConnectedAt)}</dd></div>
+              </dl>
+              {message ? <p className="hostCardError">{message}</p> : null}
+              <div className="hostCardActions">
+                <span className="hostCardPid">{host.id === config?.defaultHostId ? "默认主机 · " : ""}PID {appServer.pid ?? "—"}</span>
+                <button className="ghostButton" type="button" onClick={() => void onReconnectHost(host.id)} disabled={Boolean(reconnectingHostId)}>
+                  {reconnectingHostId === host.id ? "重连中…" : "重连主机"}
+                </button>
+              </div>
+            </article>
+          );
+        })}
+      </section>
+      <details className="hostConfigNote">
+        <summary>如何配置执行主机？<UiIcon name="chevronDown" /></summary>
+        <p>在服务端修改 <code>CODEX_MANAGE_HOSTS</code> 并重启服务，即可更新主机列表。SSH 私钥和 Codex 凭证保留在服务端或远程主机上，无需在网页输入。</p>
+      </details>
+    </div>
+  );
+}
+
+const hostStatusLabels = { ready: "正常", pending: "连接中", failed: "异常" };
+
+function hostStatus(host: HostSummary, health?: HealthStatus): keyof typeof hostStatusLabels {
+  const state = health?.connection?.state ?? host.connection?.state;
+  if (state === "reconnecting" || state === "scheduled" || (health?.appServer ?? host.appServer).status === "starting") return "pending";
+  return (health?.ok ?? (host.appServer.status === "ready" && host.appServer.initialized)) ? "ready" : "failed";
+}
+
+function HostIdentity({ host }: { host: HostSummary | null }) {
+  const transport = host?.transport ?? "local";
+  return (
+    <div className="hostIdentity">
+      <span className={`hostTransportIcon ${transport}`}><UiIcon name={transport} /></span>
+      <div>
+        <strong>{host?.name ?? "本机"}</strong>
+        <small>{transport === "ssh" ? `SSH · ${host?.sshAlias ?? "远程主机"}` : "本机运行时"}</small>
+      </div>
+    </div>
+  );
+}
+
 function SettingsPage({
+  user,
   config,
   health,
+  hostHealth,
   loading,
   reloadingRuntime,
+  reconnectingHostId,
   error,
   reloadNotice,
   onBack,
   onRefresh,
   onReloadRuntime,
+  onReconnectHost,
+  onOpenHosts,
   onOpenMembers
 }: {
+  user: UserIdentity;
   config: PublicConfig | null;
   health: HealthStatus | null;
+  hostHealth: Record<string, HealthStatus>;
   loading: boolean;
   reloadingRuntime: boolean;
+  reconnectingHostId: string | null;
   error: string | null;
   reloadNotice: string | null;
   onBack: () => void;
   onRefresh: () => Promise<void>;
   onReloadRuntime: () => Promise<void>;
+  onReconnectHost: (hostId: string) => Promise<void>;
+  onOpenHosts: () => void;
   onOpenMembers: () => void;
 }) {
   const appServer = health?.appServer ?? config?.appServer ?? null;
@@ -1961,26 +2270,19 @@ function SettingsPage({
 
   return (
     <div className="settingsPage">
-      <section className="toolbar detailToolbar">
-        <div className="detailTitleBar">
-          <button className="iconButton" aria-label="返回会话列表" title="返回会话列表" onClick={onBack}>
-            <span aria-hidden="true">←</span>
-          </button>
-          <div>
-            <p className="detailEyebrow">系统</p>
-            <h2>设置和诊断</h2>
-          </div>
-        </div>
-        <div className="toolbarActions">
-          <button className="ghostButton" type="button" onClick={() => void onRefresh()} disabled={loading || reloadingRuntime}>
-            {loading ? "检查中" : "重新检查"}
-          </button>
-          <button className="primaryButton" type="button" onClick={() => void onReloadRuntime()} disabled={loading || reloadingRuntime}>
-            {reloadingRuntime ? "刷新中" : "刷新 Codex 运行时"}
-          </button>
-        </div>
-      </section>
+      <header className="managementHeader">
+        <button className="iconButton" aria-label="返回会话列表" title="返回会话列表" onClick={onBack}><UiIcon name="back" /></button>
+        <h2>设置和诊断</h2>
+        <button className="ghostButton" type="button" onClick={() => void onRefresh()} disabled={loading || reloadingRuntime}>
+          <UiIcon name="refresh" />{loading ? "检查中…" : "重新检查"}
+        </button>
+      </header>
 
+      <section className="profileSummary" aria-label="我的账号">
+        <span className="accountAvatar"><UiIcon name="person" /></span>
+        <div><strong>{user.displayName}</strong><small>主账号 · {config?.hosts?.length ?? 1} 台执行主机</small></div>
+      </section>
+      <DeviceSettings publicKey={config?.pushPublicKey} />
       <section className={`healthOverview ${statusClass}`} aria-label="系统健康状态">
         <div>
           <p>系统健康</p>
@@ -1993,6 +2295,32 @@ function SettingsPage({
       {reloadNotice ? <div className="successBanner">{reloadNotice}</div> : null}
       {config?.codexVersionError ? <div className="errorBanner">Codex CLI：{config.codexVersionError}</div> : null}
       {appServer?.lastError ? <div className="errorBanner">App Server：{appServer.lastError}</div> : null}
+
+      {config?.hosts?.length ? (
+        <section className="settingsSection" aria-labelledby="host-diagnostics-title">
+          <div className="settingsSectionHeader">
+            <h3 id="host-diagnostics-title">执行主机</h3>
+            <button className="ghostButton settingsHeaderButton" type="button" onClick={onOpenHosts}>打开连接中心</button>
+          </div>
+          <div className="settingsRows">
+            {config.hosts.map((host) => {
+              const probe = hostHealth[host.id];
+              const status = host.id === reconnectingHostId ? "pending" : hostStatus(host, probe);
+              return (
+                <div className="settingsRow hostDiagnosticRow" key={host.id}>
+                  <div>
+                    <strong>{host.name}</strong>
+                    <small>{host.transport === "ssh" ? "SSH · " : ""}{hostStatusLabels[status]}{probe?.latencyMs != null ? ` · ${probe.latencyMs} ms` : ""}</small>
+                  </div>
+                  <button className="ghostButton" type="button" onClick={() => void onReconnectHost(host.id)} disabled={Boolean(reconnectingHostId)}>
+                    {reconnectingHostId === host.id ? "重连中" : "重连"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       <section className="settingsSection" aria-labelledby="web-settings-title">
         <div className="settingsSectionHeader">
@@ -2020,7 +2348,12 @@ function SettingsPage({
           <SettingsRow label="Codex CLI 版本" value={health?.codexCli.version ?? config?.codexCliVersion ?? "未读取"} />
           <SettingsRow label="App Server 状态" value={appServer ? appServerStatusLabel(appServer.status) : "未连接"} />
           <SettingsRow label="初始化" value={appServer?.initialized ? "已完成" : "未完成"} />
-          <SettingsRow label="进程 ID" value={appServer?.pid ? String(appServer.pid) : "无"} monospace />
+          <div className="settingsRow hostDiagnosticRow">
+            <div><span>进程 ID</span><strong className="monospaceValue">{appServer?.pid ?? "无"}</strong></div>
+            <button className="ghostButton" type="button" onClick={() => void onReloadRuntime()} disabled={loading || reloadingRuntime}>
+              {reloadingRuntime ? "刷新中" : "刷新 Codex 运行时"}
+            </button>
+          </div>
         </div>
       </section>
 
@@ -2350,6 +2683,7 @@ function SettingsRow({ label, value, monospace = false }: { label: string; value
 }
 
 function SessionDetailPanel({
+  host,
   fallbackSession,
   detail,
   loading,
@@ -2382,6 +2716,7 @@ function SessionDetailPanel({
   onRetryHistory,
   onSubmitApproval
 }: {
+  host?: HostSummary;
   fallbackSession: SessionSummary;
   detail: SessionDetail | null;
   loading: boolean;
@@ -2672,7 +3007,7 @@ function SessionDetailPanel({
         {runtime?.permissionMode === "full_access" && pendingApprovals.some(approval => !["tool_user_input", "mcp_elicitation"].includes(approval.kind)) ? (
           <div className="errorBanner composerWarning" role="alert">完全权限模式收到未预期的审批请求，系统未自动处理；你仍可拒绝或取消该请求。</div>
         ) : null}
-        {runtime?.executionSource !== "manage" && !isChild ? <DesktopQuestionsPanel key={`desktop-questions-${session.id}`} sessionId={session.id}
+        {runtime?.executionSource !== "manage" && !isChild ? <DesktopQuestionsPanel key={`desktop-questions-${session.id}`} sessionId={session.id} hostId={session.hostId ?? host?.id}
           showUnavailable={runtime?.executionSource === "external_queue"} onHistory={page => setDesktopHistory(current =>
             current?.sessionId === session.id && current.page.version === page.version ? current : { sessionId: session.id, page })} /> : null}
         <ApprovalPanel
@@ -2680,8 +3015,7 @@ function SessionDetailPanel({
           pendingCount={pendingApprovalCount}
           onSubmitApproval={onSubmitApproval}
         />
-        <div className="composerStatus" role="status"><StatusBadge status={runtime?.status ?? "history"} /><span>{runtimeStatusDescription(runtime?.status ?? "history", runtime?.activeTurnId)}</span></div>
-        <TaskInput key={session.id} sessionId={session.id} workspace={session.workspace} runtime={runtime} onSend={handleSendInput} controls={(
+        <TaskInput key={JSON.stringify([session.hostId ?? host?.id, session.id])} sessionId={session.id} hostId={session.hostId ?? host?.id} remote={host?.transport === "ssh"} workspace={session.workspace} runtime={runtime} onSend={handleSendInput} controls={(
         <ComposerRuntimeBar
           runtime={runtime}
           modelState={modelState}
@@ -2991,8 +3325,17 @@ function tailText(text: string, maxChars: number): string {
   return `已隐藏前 ${hiddenChars} 字符，仅展示最新输出\n\n${text.slice(-maxChars)}`;
 }
 
-function TaskInput({ sessionId, workspace, runtime, onSend, controls }: { sessionId: string; workspace: string; runtime: RuntimeSnapshot | null; onSend: (text: string, attachmentPaths?: string[]) => Promise<void>; controls: ReactNode }) {
-  const [text, setText] = useState("");
+function TaskInput({ sessionId, hostId, remote, workspace, runtime, onSend, controls }: { sessionId: string; remote: boolean; hostId?: string; workspace: string; runtime: RuntimeSnapshot | null; onSend: (text: string, attachmentPaths?: string[]) => Promise<void>; controls: ReactNode }) {
+  const online = useOnline();
+  const draftId = JSON.stringify([hostId, sessionId]);
+  const [text, setDraft] = useState(() => drafts.get(draftId) ?? "");
+  const [shortcuts, setShortcuts] = useState(false);
+  function setText(value: string) {
+    drafts.delete(draftId);
+    if (value) drafts.set(draftId, value);
+    if (drafts.size > 30) drafts.delete(drafts.keys().next().value!);
+    setDraft(value);
+  }
   const [attachments, setAttachments] = useState<UploadedSessionAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -3021,12 +3364,13 @@ function TaskInput({ sessionId, workspace, runtime, onSend, controls }: { sessio
   }, [text]);
 
   async function uploadFiles(files: File[]) {
-    if (files.length === 0 || disabled) return;
+    if (files.length === 0 || !online || disabled) return;
+    if (remote) { setUploadError("SSH 会话请直接输入远程文件路径"); return; }
     if (runtime?.executionSource === "external_queue") { setUploadError("桌面会话本期仅支持文字，附件请到桌面添加"); return; }
     setUploading(true);
     setUploadError(null);
     try {
-      const results = await Promise.allSettled(files.map((file) => uploadSessionAttachment(sessionId, workspace, file)));
+      const results = await Promise.allSettled(files.map((file) => uploadSessionAttachment(sessionId, workspace, file, hostId)));
       const uploaded = results.flatMap((result) => result.status === "fulfilled" ? [result.value.attachment] : []);
       const failed = results.filter((result) => result.status === "rejected").length;
       setAttachments((current) => [...current, ...uploaded]);
@@ -3057,7 +3401,7 @@ function TaskInput({ sessionId, workspace, runtime, onSend, controls }: { sessio
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const nextText = text.trim();
-    if (!nextText || disabled || submittingRef.current) return;
+    if (!nextText || !online || disabled || submittingRef.current) return;
     submittingRef.current = true;
     setSubmitting(true);
     try {
@@ -3076,11 +3420,31 @@ function TaskInput({ sessionId, workspace, runtime, onSend, controls }: { sessio
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (!isTaskSendShortcut(event)) return;
     event.preventDefault();
-    if (disabled || submittingRef.current || text.trim().length === 0) return;
+    if (!online || disabled || submittingRef.current || text.trim().length === 0) return;
     event.currentTarget.form?.requestSubmit();
   }
 
   return (
+    <>
+    <div className="composerStatus">
+      <StatusBadge status={runtime?.status ?? "history"} />
+      <span className="srOnly" role="status">{runtimeStatusDescription(runtime?.status ?? "history", runtime?.activeTurnId)}</span>
+      <button type="button" className="shortcutTrigger" disabled={disabled} onClick={() => setShortcuts(true)}><UiIcon name="bolt"/>快捷操作</button>
+    </div>
+    {shortcuts && <BottomSheet title="快捷操作" description="追加到输入框，确认后再发送。" onClose={() => setShortcuts(false)}>
+      <div className="shortcutList">
+        {[
+          ["继续上一步", "请从上一步继续，完成剩余工作。"],
+          ["总结进展", "请总结当前进展、未解决的问题和建议的下一步。"],
+          ["检查改动", "请检查当前改动，列出潜在风险和需要补充的测试，暂不修改代码。"],
+          ["插入工作目录", workspace]
+        ].map(([label, content]) => <button key={label} type="button" disabled={disabled} onClick={() => {
+          setText(text ? `${text}\n${content}` : content!);
+          setShortcuts(false);
+          requestAnimationFrame(() => textareaRef.current?.focus({ preventScroll: true }));
+        }}><UiIcon name={content === workspace ? "folder" : "bolt"}/>{label}<UiIcon name="enter"/></button>)}
+      </div>
+    </BottomSheet>}
     <form className="taskInput" onSubmit={handleSubmit}>
       {attachments.length > 0 ? (
         <div className="taskInputAttachments" aria-label="已添加附件">
@@ -3106,16 +3470,20 @@ function TaskInput({ sessionId, workspace, runtime, onSend, controls }: { sessio
       {uploadError ? <span className="taskAttachmentError" role="alert">{uploadError}</span> : null}
       {uploading ? <span className="taskAttachmentStatus" role="status">正在上传附件…</span> : null}
       <div className="taskInputTools">
-        <input ref={fileInputRef} className="srOnly" type="file" accept="image/*,.pdf,.txt,.md,.json,.zip,.exe" multiple onChange={(event) => void handleFiles(event)} disabled={disabled} tabIndex={-1} />
-        <button className="taskInputPlus" type="button" title="添加附件" aria-label="添加附件" onClick={() => fileInputRef.current?.click()} disabled={disabled}><span aria-hidden="true">＋</span></button>
+        {remote ? <button className="taskInputPlus" type="button" title="插入远程路径" aria-label="插入远程路径" disabled={disabled} onClick={() => {
+          setText(`${text}${text && !/\s$/.test(text) ? " " : ""}${workspace.replace(/\/$/, "")}/`);
+          textareaRef.current?.focus();
+        }}><UiIcon name="folder" /></button> : <>
+        <input ref={fileInputRef} className="srOnly" type="file" accept="image/*,.pdf,.txt,.md,.json,.zip,.exe" multiple onChange={(event) => void handleFiles(event)} disabled={!online || disabled} tabIndex={-1} />
+        <button className="taskInputPlus" type="button" title="添加附件" aria-label="添加附件" onClick={() => fileInputRef.current?.click()} disabled={!online || disabled}><UiIcon name="plus" /></button>
+        </>}
         {controls}
-      <button className="sendButton" type="submit" aria-label={submitting ? "发送中" : "发送消息"} title={submitting ? "发送中" : "发送消息"} disabled={disabled || text.trim().length === 0}>
-        <svg className="sendIcon" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4.4 4.8 19.8 12 4.4 19.2l2.2-6.1 7.1-1.1-7.1-1.1-2.2-6.1Z" />
-        </svg>
+      <button className="sendButton" type="submit" aria-label={submitting ? "发送中" : "发送消息"} title={submitting ? "发送中" : "发送消息"} disabled={!online || disabled || text.trim().length === 0}>
+        <UiIcon name="arrowUp" />
       </button>
       </div>
     </form>
+    </>
   );
 }
 
@@ -3218,6 +3586,7 @@ function SessionTimeline({
             <span className={message.deliveryStatus ? `deliveryStatus ${message.deliveryStatus}` : undefined}>
               {message.deliveryStatus ? deliveryStatusLabel(message.deliveryStatus) : null}
             </span>
+            {message.role === "agent" && message.text ? <CopyTextControl text={message.text} label="复制回复" ariaLabel="复制 Codex 回复" className="messageCopyControl" /> : null}
           </div>
           <div className="messageBody"><MarkdownContent text={visibleMessageText || "..."} /></div>
         </article>
@@ -3295,6 +3664,7 @@ function MessageItem({
     <article className={`messageItem ${role}`}>
       <div className="messageHeader">
         <strong>{label}</strong>
+        {role === "agent" && text ? <CopyTextControl text={text} label="复制回复" ariaLabel="复制 Codex 回复" className="messageCopyControl" /> : null}
       </div>
       <div className="messageBody">
         <MarkdownContent text={text || "无内容"} />
@@ -3303,13 +3673,38 @@ function MessageItem({
   );
 }
 
-function CreateSessionDialog({ workspaces, loadingDirectories, initialWorkspace, submitting, error, onClose, onSubmit }: { loadingDirectories: boolean; workspaces: string[]; initialWorkspace: string; submitting: boolean; error: string | null; onClose: () => void; onSubmit: (workspace: string) => Promise<void> }) {
-  const [workspace, setWorkspace] = useState(workspaces.includes(initialWorkspace) ? initialWorkspace : workspaces[0] ?? "");
+function CreateSessionDialog({ host, workspaces, loadingDirectories, initialWorkspace, submitting, error, onClose, onSubmit }: { host: HostSummary | null; loadingDirectories: boolean; workspaces: string[]; initialWorkspace: string; submitting: boolean; error: string | null; onClose: () => void; onSubmit: (workspace: string) => Promise<void> }) {
+  const remote = host?.transport === "ssh";
+  const [mode, setMode] = useState<"recent" | "custom">("recent");
+  const [selectedWorkspace, setSelectedWorkspace] = useState(initialWorkspace || workspaces[0] || "");
+  const [customWorkspace, setCustomWorkspace] = useState("");
+  const recent = workspaces.length > 0 && mode === "recent";
+  const workspace = recent ? selectedWorkspace || workspaces[0] : customWorkspace.trim();
   return (
-    <BottomSheet title="选择工作目录" description="从已有会话的工作目录中选择，创建后再输入要求。" onClose={onClose} busy={submitting} actions={<button type="button" disabled={!workspace || submitting} onClick={() => void onSubmit(workspace)}>{submitting ? "创建中…" : "在此目录新建会话"}</button>}>
-      {loadingDirectories ? <p className="muted" role="status">正在补充历史工作目录，已显示的目录可直接使用。</p> : null}
-      <label className="sheetField">工作目录<select value={workspace} onChange={(event) => setWorkspace(event.target.value)}>{workspaces.map((path) => <option key={path} value={path}>{workspaceDisplayName(path)}</option>)}</select></label>
-      <div className="workspacePath"><span>Codex 服务所在机器上的路径（不是手机目录）</span><code>{workspace}</code></div>
+    <BottomSheet title="选择工作目录" onClose={onClose} busy={submitting} actions={
+      <button type="button" disabled={!workspace || submitting} onClick={() => void onSubmit(workspace)}>{submitting ? "创建中…" : "在此目录新建会话"}</button>
+    }>
+      <HostIdentity host={host} />
+      {loadingDirectories && !workspaces.length ? <p className="muted" role="status">正在加载最近工作目录…</p> : null}
+      {workspaces.length > 0 ? (
+        <div className="directoryModes" role="group" aria-label="目录来源">
+          <button type="button" aria-pressed={recent} onClick={() => setMode("recent")}>最近目录</button>
+          <button type="button" aria-pressed={!recent} onClick={() => setMode("custom")}>手动输入</button>
+        </div>
+      ) : null}
+      {recent ? (
+        <label className="sheetField">工作目录
+          <select value={workspace} onChange={(event) => setSelectedWorkspace(event.target.value)}>
+            {workspaces.map((path) => <option key={path} value={path}>{workspaceDisplayName(path)} · {path}</option>)}
+          </select>
+        </label>
+      ) : (
+        <label className="sheetField">{remote ? "远程工作目录" : "本机工作目录"}
+          <input value={customWorkspace} onChange={(event) => { setMode("custom"); setCustomWorkspace(event.target.value); }}
+            placeholder={remote ? "/home/ubuntu/project" : "/workspace/my-project"} autoComplete="off" autoCapitalize="none" spellCheck={false} />
+        </label>
+      )}
+      <div className="workspacePath"><span>{remote ? "SSH 远程主机上的路径" : "服务端本机路径"}</span><code>{workspace || "请输入已存在的目录路径"}</code></div>
       {error ? <p className="errorText" role="alert">{error}</p> : null}
     </BottomSheet>
   );
@@ -3319,21 +3714,12 @@ function CreateTaskDialog({ submitting, error, onCancel, onSubmit }: { submittin
   const [name, setName] = useState("");
   const formId = "create-task-form";
   return (
-    <BottomSheet title="新建任务" description="将相关会话归为一组，任务本身不会创建工作目录。" onClose={onCancel} busy={submitting} actions={(
-      <><button className="ghostButton" type="button" onClick={onCancel} disabled={submitting}>取消</button><button type="submit" form={formId} disabled={submitting || !name.trim()}>{submitting ? "创建中…" : "创建任务"}</button></>
+    <BottomSheet title="新建会话分组" description="把相关会话归为一组；分组本身不会创建工作目录，也不会自动执行命令。" onClose={onCancel} busy={submitting} actions={(
+      <><button className="ghostButton" type="button" onClick={onCancel} disabled={submitting}>取消</button><button type="submit" form={formId} disabled={submitting || !name.trim()}>{submitting ? "创建中…" : "创建分组"}</button></>
     )}>
-      <form id={formId} onSubmit={(event) => { event.preventDefault(); void onSubmit(name); }}><label className="sheetField">任务名称<input value={name} onChange={(event) => setName(event.target.value)} maxLength={120} placeholder="例如：移动端体验优化" autoComplete="off" /></label></form>
+      <form id={formId} onSubmit={(event) => { event.preventDefault(); void onSubmit(name); }}><label className="sheetField">分组名称<input value={name} onChange={(event) => setName(event.target.value)} maxLength={120} placeholder="例如：移动端体验优化" autoComplete="off" /></label></form>
       {error ? <p className="errorText" role="alert">{error}</p> : null}
     </BottomSheet>
-  );
-}
-
-function MarkdownContent({ text }: { text: string }) {
-  const blocks = parseMarkdownBlocks(text);
-  return (
-    <div className="markdownContent">
-      {blocks.map((block, index) => renderMarkdownBlock(block, index))}
-    </div>
   );
 }
 
@@ -3451,22 +3837,26 @@ function ResizableWorkspaceLayout({
 }
 
 function TaskPanel({
+  hostId,
   tasks,
   loading,
   sessions,
   error,
   onCreate,
   onTogglePin,
+  onRecoverTask,
   onAttachSession,
   onCreateSession,
   onSelectSession
 }: {
+  hostId?: string;
   tasks: TaskSummary[];
   loading: boolean;
   sessions: SessionSummary[];
   error: string | null;
   onCreate: () => Promise<void>;
   onTogglePin: (task: TaskSummary) => Promise<void>;
+  onRecoverTask: (task: TaskSummary) => Promise<void>;
   onAttachSession: (task: TaskSummary, session: SessionSummary) => Promise<void>;
   onCreateSession: (task: TaskSummary) => Promise<void>;
   onSelectSession: (session: SessionSummary) => void;
@@ -3488,8 +3878,8 @@ function TaskPanel({
     setTaskDetail(null);
     setLoadingTaskId(task.id);
     setActionError(null);
-    try { setTaskDetail((await getTask(task.id)).task); }
-    catch (caught) { setActionError(caught instanceof Error ? caught.message : "任务会话加载失败"); }
+    try { setTaskDetail((await getTask(task.id, hostId)).task); }
+    catch (caught) { setActionError(caught instanceof Error ? caught.message : "分组会话加载失败"); }
     finally { setLoadingTaskId(null); }
   }
 
@@ -3503,9 +3893,9 @@ function TaskPanel({
     setActionError(null);
     setLoadingOpenTask(true);
     try {
-      setOpenTaskSessions((await getTask(task.id)).task.sessions);
+      setOpenTaskSessions((await getTask(task.id, hostId)).task.sessions);
     } catch (caught) {
-      setActionError(caught instanceof Error ? caught.message : "任务会话加载失败");
+      setActionError(caught instanceof Error ? caught.message : "分组会话加载失败");
       setOpenTask(null);
     } finally {
       setLoadingOpenTask(false);
@@ -3515,23 +3905,24 @@ function TaskPanel({
     <>
     <section className="taskPanel" aria-labelledby={headingId}>
       <div className="taskPanelHeader">
-        <div><p className="workspaceWelcomeEyebrow">TASKS</p><h2 id={headingId}>任务</h2></div>
-        <button className="primaryButton" type="button" onClick={() => void onCreate()}>新建任务</button>
+        <div><p className="workspaceWelcomeEyebrow">SESSION GROUPS</p><h2 id={headingId}>会话分组</h2></div>
+        <button className="primaryButton" type="button" onClick={() => void onCreate()}>新建分组</button>
       </div>
       {error || actionError ? <div className="errorBanner" role="alert">{error ?? actionError}</div> : null}
       {loading ? <p className="muted" role="status">正在加载任务…</p> : null}
-      {!loading && tasks.length === 0 ? <p className="muted">创建任务后，可聚合多个相关会话并共享上下文。</p> : (
+      {!loading && tasks.length === 0 ? <p className="muted">新建会话分组后，可将同一工作主题下的多个会话归到一起。它不会自动执行命令。</p> : (
         <div className="taskGrid">
           {tasks.map((task) => {
             const recent = task.recentSessionId ? sessionMap.get(task.recentSessionId) : null;
             return <article className={`taskCard${task.pinned ? " pinned" : ""}`} key={task.id}>
               <div className="taskCardTitle"><button className="taskNameButton" type="button" onClick={() => void toggleTask(task)}><strong>{task.name}</strong></button><button className="iconButton" type="button" title={task.pinned ? "取消置顶" : "置顶任务"} aria-label={task.pinned ? "取消置顶" : "置顶任务"} onClick={() => void onTogglePin(task)}>{task.pinned ? "★" : "☆"}</button></div>
-              <small>{task.sessionCount} 个会话{task.recentSessionTitle ? ` · 最近：${task.recentSessionTitle}` : ""}</small>
-              {expandedTaskId === task.id ? <div className="taskSessionDetails">{loadingTaskId === task.id ? <span className="muted">正在加载任务会话…</span> : taskDetail?.sessions.map((session) => <button className="taskSessionLink" type="button" key={session.id} onClick={() => onSelectSession(session)}>{session.title}<small>{session.updatedAt}</small></button>)}</div> : null}
+              <small>{task.sessionCount} 个会话 · {taskStatusLabel(task.status)}{task.recentSessionTitle ? ` · 最近：${task.recentSessionTitle}` : ""}</small>
+              {task.status === "failed" ? <button className="ghostButton" type="button" onClick={() => void onRecoverTask(task)}>恢复后台任务</button> : null}
+              {expandedTaskId === task.id ? <div className="taskSessionDetails">{loadingTaskId === task.id ? <span className="muted">正在加载分组会话…</span> : taskDetail?.sessions.map((session) => <button className="taskSessionLink" type="button" key={session.id} onClick={() => onSelectSession(session)}>{session.title}<small>{session.updatedAt}</small></button>)}</div> : null}
               <div className="taskCardActions">
                 {task.recentSessionId ? <button className="taskRecentButton" type="button" onClick={() => void openTaskSession(task, recent ?? null)}><span>{task.sessionCount > 1 ? "选择会话打开" : "打开会话"}</span><small>{task.sessionCount > 1 ? `共 ${task.sessionCount} 个会话` : task.recentSessionTitle}</small></button> : null}
-                <button className="ghostButton" type="button" onClick={() => { setAttachTask(task); setAttachSessionId(""); }} disabled={!sessions.length}>选择会话归入</button>
-                <button className="ghostButton" type="button" onClick={() => void onCreateSession(task)}>新建任务会话</button>
+                <button className="ghostButton" type="button" onClick={() => { setAttachTask(task); setAttachSessionId(""); }} disabled={!sessions.length}>归入分组</button>
+                <button className="ghostButton" type="button" onClick={() => void onCreateSession(task)}>新建分组会话</button>
               </div>
             </article>;
           })}
@@ -3566,15 +3957,72 @@ function TaskPanel({
   );
 }
 
+function SessionPicker({
+  sessions,
+  selectedSessionId,
+  onSelect,
+  placeholder = "搜索会话标题或项目路径…"
+}: {
+  sessions: SessionSummary[];
+  selectedSessionId: string;
+  onSelect: (sessionId: string) => void;
+  placeholder?: string;
+}) {
+  const [query, setQuery] = useState("");
+  const [openWorkspaces, setOpenWorkspaces] = useState<string[]>([]);
+  const groups = useMemo(() => {
+    const normalized = query.trim().toLocaleLowerCase();
+    const filtered = normalized
+      ? sessions.filter((session) => `${session.title} ${session.workspace}`.toLocaleLowerCase().includes(normalized))
+      : sessions;
+    return groupSessionsByWorkspace(sortSessionsByUpdatedAt(filtered));
+  }, [sessions, query]);
+  const selected = sessions.find((item) => item.id === selectedSessionId);
+  const selectedWorkspace = selected?.workspace.trim() || "未知工作目录";
+
+  useEffect(() => {
+    if (selected) setOpenWorkspaces((current) => current.includes(selectedWorkspace) ? current : [...current, selectedWorkspace]);
+  }, [selected, selectedWorkspace]);
+
+  function toggleWorkspace(workspace: string) {
+    setOpenWorkspaces((current) => current.includes(workspace)
+      ? current.filter((item) => item !== workspace)
+      : [...current, workspace]);
+  }
+
+  return <div className="sessionPicker">
+    <select className="sessionPickerNative" aria-label="会话" value={selectedSessionId} onChange={(event) => onSelect(event.target.value)}>
+      <option value="">请选择一个会话</option>
+      {sessions.map((session) => <option key={session.id} value={session.id}>{session.title}</option>)}
+    </select>
+    <div className="sessionPickerSelected">
+      <strong>{selected?.title ?? "尚未选择会话"}</strong>
+      <small>{selected ? selectedWorkspace : "先搜索并展开项目，再选择会话"}</small>
+    </div>
+    <label className="sessionPickerSearch"><UiIcon name="search" /><input aria-label="搜索所属会话" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={placeholder} /></label>
+    <div className="sessionPickerList" role="listbox" aria-label="所属会话">
+      {!groups.length ? <p className="muted">没有匹配的会话</p> : groups.map((group) => {
+        const open = openWorkspaces.includes(group.workspace) || Boolean(query.trim());
+        return <section className="sessionPickerGroup" key={group.workspace}>
+          <button className="sessionPickerGroupToggle" type="button" aria-expanded={open} onClick={() => toggleWorkspace(group.workspace)}>
+            <span><strong>{workspaceDisplayName(group.workspace)}</strong><small>{group.sessions.length} 个会话 · {group.workspace}</small></span><b>{open ? "⌃" : "⌄"}</b>
+          </button>
+          {open ? <div className="sessionPickerOptions">{group.sessions.map((session) => <button className={`sessionPickerOption${session.id === selectedSessionId ? " selected" : ""}`} type="button" role="option" aria-selected={session.id === selectedSessionId} key={session.id} onClick={() => onSelect(session.id)}><span>{session.title}</span><small>{formatDateTime(session.updatedAt)}</small></button>)}</div> : null}
+        </section>;
+      })}
+    </div>
+  </div>;
+}
+
 function SessionAttachDialog({ task, sessions, selectedSessionId, onSelect, onCancel, onSubmit }: { task: TaskSummary; sessions: SessionSummary[]; selectedSessionId: string; onSelect: (sessionId: string) => void; onCancel: () => void; onSubmit: () => Promise<void> }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const selected = sessions.find((item) => item.id === selectedSessionId);
   return (
-    <BottomSheet title="选择要归入的会话" description={task.name} onClose={onCancel} busy={submitting} actions={(
-      <><button className="ghostButton" type="button" onClick={onCancel} disabled={submitting}>取消</button><button type="button" disabled={!selected || submitting} onClick={async () => { setSubmitting(true); setError(null); try { await onSubmit(); } catch (caught) { setError(caught instanceof Error ? caught.message : "归入失败"); } finally { setSubmitting(false); } }}>{submitting ? "归入中…" : "归入任务"}</button></>
+    <BottomSheet title="选择要归入的会话分组" description={task.name} onClose={onCancel} busy={submitting} actions={(
+      <><button className="ghostButton" type="button" onClick={onCancel} disabled={submitting}>取消</button><button type="button" disabled={!selected || submitting} onClick={async () => { setSubmitting(true); setError(null); try { await onSubmit(); } catch (caught) { setError(caught instanceof Error ? caught.message : "归入失败"); } finally { setSubmitting(false); } }}>{submitting ? "归入中…" : "归入分组"}</button></>
     )}>
-      <label className="sheetField">会话<select value={selectedSessionId} onChange={(event) => onSelect(event.target.value)}><option value="">请选择一个会话</option>{sessions.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
+      <div className="sheetField"><span>会话</span><SessionPicker sessions={sessions} selectedSessionId={selectedSessionId} onSelect={onSelect} /></div>
       {selected ? <div className="workspacePath"><span>工作目录</span><code>{selected.workspace}</code></div> : null}
       {error ? <p className="errorText" role="alert">{error}</p> : null}
     </BottomSheet>
@@ -3588,7 +4036,7 @@ function SessionOpenDialog({ task, sessions, loading, onCancel, onOpen }: { task
     <BottomSheet title="选择要打开的会话" description={task.name} onClose={onCancel} actions={(
       <><button className="ghostButton" type="button" onClick={onCancel}>取消</button><button type="button" disabled={!selected} onClick={() => { if (selected) onOpen(selected); }}>打开会话</button></>
     )}>
-      {loading ? <p role="status">正在加载任务会话…</p> : <label className="sheetField">会话<select value={selectedSessionId} onChange={(event) => setSelectedSessionId(event.target.value)}><option value="">请选择一个会话</option>{sessions.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>}
+      {loading ? <p role="status">正在加载分组会话…</p> : <div className="sheetField"><span>会话</span><SessionPicker sessions={sessions} selectedSessionId={selectedSessionId} onSelect={setSelectedSessionId} /></div>}
       {selected ? <div className="workspacePath"><span>工作目录</span><code>{selected.workspace}</code></div> : null}
     </BottomSheet>
   );
@@ -3605,16 +4053,16 @@ function CreateTaskSessionDialog({ task, history, loading, onCancel, onSubmit }:
   const workspace = effectiveMode === "recent" ? recentWorkspace : effectiveMode === "new" ? newWorkspace : effectiveMode;
   const canSubmit = !loading && !submitting && workspace.trim().length > 0;
   return (
-    <BottomSheet title="选择任务会话目录" description={task.name} onClose={onCancel} busy={submitting} actions={(
-      <><button className="ghostButton" type="button" onClick={onCancel} disabled={submitting}>取消</button><button type="button" disabled={!canSubmit} onClick={async () => { setSubmitting(true); setError(null); try { await onSubmit(workspace.trim()); } catch (caught) { setError(caught instanceof Error ? caught.message : "创建失败"); } finally { setSubmitting(false); } }}>{submitting ? "创建中…" : "创建任务会话"}</button></>
+    <BottomSheet title="选择分组会话目录" description={task.name} onClose={onCancel} busy={submitting} actions={(
+      <><button className="ghostButton" type="button" onClick={onCancel} disabled={submitting}>取消</button><button type="button" disabled={!canSubmit} onClick={async () => { setSubmitting(true); setError(null); try { await onSubmit(workspace.trim()); } catch (caught) { setError(caught instanceof Error ? caught.message : "创建失败"); } finally { setSubmitting(false); } }}>{submitting ? "创建中…" : "创建分组会话"}</button></>
     )}>
       <p className="muted">路径在 Codex 服务所在机器上，不是手机目录。</p>
-      {loading ? <p role="status">正在加载任务历史…</p> : (
+      {loading ? <p role="status">正在加载分组历史…</p> : (
         <>
           <div className="taskDirectoryOptions">
             <label className={`taskDirectoryOption${effectiveMode === "recent" ? " selected" : ""}`}><input type="radio" name="task-directory-mode" checked={effectiveMode === "recent"} onChange={() => setMode("recent")} disabled={!recentWorkspace} /><span><strong>使用最近会话目录</strong><small>{recentWorkspace ? `${workspaceDisplayName(recentWorkspace)} · ${recentWorkspace}` : "暂无历史目录"}</small></span></label>
             {workspaces.filter((path) => path !== recentWorkspace).map((path) => <label className={`taskDirectoryOption${effectiveMode === path ? " selected" : ""}`} key={path}><input type="radio" name="task-directory-mode" checked={effectiveMode === path} onChange={() => setMode(path)} /><span><strong>使用历史会话目录 · {workspaceDisplayName(path)}</strong><small>{path}</small></span></label>)}
-            <label className={`taskDirectoryOption${effectiveMode === "new" ? " selected" : ""}`}><input type="radio" name="task-directory-mode" checked={effectiveMode === "new"} onChange={() => setMode("new")} /><span><strong>输入新的工作目录</strong><small>仅任务新会话沿用“目录不存在时自动创建”</small></span></label>
+            <label className={`taskDirectoryOption${effectiveMode === "new" ? " selected" : ""}`}><input type="radio" name="task-directory-mode" checked={effectiveMode === "new"} onChange={() => setMode("new")} /><span><strong>输入新的工作目录</strong><small>仅分组新会话沿用“目录不存在时自动创建”</small></span></label>
           </div>
           {effectiveMode === "new" ? <label className="sheetField">Codex 服务所在机器上的路径<input value={newWorkspace} onChange={(event) => setNewWorkspace(event.target.value)} placeholder="例如：/workspace/my-project" /></label> : <div className="workspacePath"><span>将使用</span><code>{workspace}</code></div>}
         </>
@@ -3627,6 +4075,9 @@ function CreateTaskSessionDialog({ task, history, loading, onCancel, onSubmit }:
 function SessionBrowser({
   taskPanel,
   sessions,
+  hosts,
+  activeHostId,
+  onHostChange,
   tasks,
   search,
   loadingSessions,
@@ -3648,6 +4099,9 @@ function SessionBrowser({
 }: {
   taskPanel?: ReactNode;
   sessions: SessionSummary[];
+  hosts: HostSummary[];
+  activeHostId?: string;
+  onHostChange: (hostId: string) => void;
   tasks: TaskSummary[];
   search: string;
   loadingSessions: boolean;
@@ -3667,16 +4121,21 @@ function SessionBrowser({
   creatingSessionWorkspace?: string | null;
   createSessionError?: string | null;
 }) {
-  const workspaceFilterId = useId();
   const [visibleCount, setVisibleCount] = useState(10);
-  useEffect(() => setVisibleCount(10), [search, mode]);
+  const activeHost = hosts.find((host) => host.id === activeHostId) ?? hosts[0];
+  const missingHost = activeHostId && hosts.length && activeHost?.id !== activeHostId;
+  // The initial request may use /api/sessions before the default host is known.
+  const listedSessions = useMemo(() => activeHostId
+    ? sessions.map((session) => session.hostId ? session : { ...session, hostId: activeHostId })
+    : sessions, [sessions, activeHostId]);
+  useEffect(() => setVisibleCount(10), [activeHostId, search, mode]);
   const hasMore = sessions.length > visibleCount || hasMoreSessions;
   async function showMore() {
     if (visibleCount >= sessions.length && hasMoreSessions) await onLoadMoreSessions();
     setVisibleCount((count) => count + 10);
   }
-  const createButton = onCreateSession && mode !== "task" ? (
-    <button className="primaryButton newSessionButton" type="button" aria-label="新建会话" onClick={() => void onCreateSession("")} disabled={Boolean(creatingSessionWorkspace) || !sessions.some((item) => item.workspace.trim())}><UiIcon name="plus" /><span>新建会话</span></button>
+  const createButton = onCreateSession && !missingHost && mode !== "task" ? (
+    <button className="primaryButton newSessionButton" type="button" aria-label="新建会话" onClick={() => void onCreateSession("")} disabled={Boolean(creatingSessionWorkspace)}><UiIcon name="plus" /><span>新建会话</span></button>
   ) : null;
 
   return (
@@ -3685,12 +4144,15 @@ function SessionBrowser({
         <div className="sessionLibraryHeading">
           <div>
             <h2>会话</h2>
-            <p className="muted">{loadingSessions && sessions.length === 0 ? "正在载入会话…" : hasMoreSessions ? `已载入 ${sessions.length} 个会话 · 更多记录按需加载` : `共 ${sessions.length} 个会话`}</p>
+            <p className="muted">{loadingSessions && sessions.length === 0 ? "正在载入会话…" : hasMoreSessions ? `已加载 ${sessions.length} 条` : `共 ${sessions.length} 条`}</p>
           </div>
           {createButton}
         </div>
       ) : null}
       <div className={`sessionBrowserControls${showHeading ? "" : " compact"}`}>
+        {activeHost && (hosts.length > 1 || missingHost) ? (
+          <HostPicker hosts={hosts} activeHostId={missingHost ? undefined : activeHost.id} onChange={onHostChange} />
+        ) : null}
         <form className="searchForm" onSubmit={onSearchSubmit}>
           <UiIcon name="search" />
           <input
@@ -3700,11 +4162,11 @@ function SessionBrowser({
             placeholder="搜索会话…"
           />
           <button className="iconButton" type="submit" aria-label="搜索" title="搜索">
-            <span aria-hidden="true">↵</span>
+            <UiIcon name="enter" />
           </button>
         </form>
         <div className="sessionViewTabs" role="tablist" aria-label="会话列表视图">
-        {([["recent", "最近会话"], ["workspace", "按工作目录"], ["task", "按任务"]] as const).map(([value, label]) => (
+        {([["recent", "最近"], ["workspace", "项目"]] as const).map(([value, label]) => (
           <button key={value} className={mode === value ? "active" : ""} type="button" role="tab" aria-selected={mode === value} onClick={() => onModeChange(value)}>{label}</button>
         ))}
         </div>
@@ -3719,10 +4181,10 @@ function SessionBrowser({
       {!loadingSessions && sessions.length === 0 ? <div className="emptyState">没有匹配的会话</div> : null}
       {sessions.length > 0 ? (
         <SessionList
-          sessions={sessions}
+          sessions={listedSessions}
+          hosts={hosts}
           visibleCount={visibleCount}
           selectedSessionId={selectedSessionId}
-          workspaceFilterId={workspaceFilterId}
           mode={mode}
           tasks={tasks}
           onSelect={onSelect}
@@ -3740,6 +4202,9 @@ function MobileSessionDrawer({
   isOwner,
   taskPanel,
   sessions,
+  hosts,
+  activeHostId,
+  onHostChange,
   tasks,
   selectedSessionId,
   search,
@@ -3751,6 +4216,7 @@ function MobileSessionDrawer({
   closeButtonRef,
   onClose,
   onOpenList,
+  onOpenTasks,
   onOpenSettings,
   onSearchChange,
   onSearchSubmit,
@@ -3765,6 +4231,9 @@ function MobileSessionDrawer({
   isOwner: boolean;
   taskPanel?: ReactNode;
   sessions: SessionSummary[];
+  hosts: HostSummary[];
+  activeHostId?: string;
+  onHostChange: (hostId: string) => void;
   tasks: TaskSummary[];
   selectedSessionId: string | null;
   search: string;
@@ -3776,6 +4245,7 @@ function MobileSessionDrawer({
   closeButtonRef: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   onOpenList: () => void;
+  onOpenTasks: () => void;
   onOpenSettings: () => void;
   onSearchChange: (value: string) => void;
   onSearchSubmit: (event: FormEvent<HTMLFormElement>) => void;
@@ -3813,6 +4283,9 @@ function MobileSessionDrawer({
         <SessionBrowser
             taskPanel={taskPanel}
           sessions={sessions}
+          hosts={hosts}
+          activeHostId={activeHostId}
+          onHostChange={onHostChange}
           tasks={tasks}
           search={search}
           loadingSessions={loading}
@@ -3836,6 +4309,7 @@ function MobileSessionDrawer({
 
       {isOwner ? (
         <footer className="drawerUtility">
+          <button type="button" onClick={onOpenTasks}><UiIcon name="tasks" />运行中心</button>
           <button type="button" aria-label="打开设置和诊断" onClick={onOpenSettings}>
             <UiIcon name="settings" />
             <span>设置与诊断</span>
@@ -3886,10 +4360,10 @@ function sortSessionsByWorkspace(sessions: SessionSummary[]): SessionSummary[] {
 
 function SessionList({
   sessions,
+  hosts,
   visibleCount,
   tasks,
   selectedSessionId,
-  workspaceFilterId,
   mode,
   onSelect,
   onMetadataSaved,
@@ -3897,10 +4371,10 @@ function SessionList({
   creatingSessionWorkspace
 }: {
   sessions: SessionSummary[];
+  hosts: HostSummary[];
   visibleCount: number;
   tasks: TaskSummary[];
   selectedSessionId: string | null;
-  workspaceFilterId: string;
   mode: SessionListMode;
   onSelect: (session: SessionSummary) => void;
   onMetadataSaved: (session: SessionSummary) => void;
@@ -3912,8 +4386,32 @@ function SessionList({
   const [unassignedVisibleCount, setUnassignedVisibleCount] = useState(10);
   const [copiedWorkspace, setCopiedWorkspace] = useState<string | null>(null);
   const [selectedWorkspace, setSelectedWorkspace] = useState("");
+  const [projectOverviewOpen, setProjectOverviewOpen] = useState(true);
+  const [projectListExpanded, setProjectListExpanded] = useState(false);
+  const [projectQuery, setProjectQuery] = useState("");
+  const [pinnedProjects, setPinnedProjects] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(pinnedProjectsStorageKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+    } catch { return []; }
+  });
   const orderedSessions = useMemo(() => sortSessionsByWorkspace(sessions), [sessions]);
   const groups = useMemo(() => groupSessionsByWorkspace(orderedSessions), [orderedSessions]);
+  const projectGroups = useMemo(() => [...groups].sort((left, right) => {
+    const pinOrder = Number(pinnedProjects.includes(right.workspace)) - Number(pinnedProjects.includes(left.workspace));
+    if (pinOrder) return pinOrder;
+    const latestOrder = sessionUpdatedTimestamp(right.sessions[0]!) - sessionUpdatedTimestamp(left.sessions[0]!);
+    return latestOrder || compareWorkspaceNames(left.workspace, right.workspace);
+  }), [groups, pinnedProjects]);
+  const filteredProjectGroups = useMemo(() => {
+    const query = projectQuery.trim().toLocaleLowerCase();
+    if (!query) return projectGroups;
+    return projectGroups.filter((group) => `${workspaceDisplayName(group.workspace)} ${group.workspace}`.toLocaleLowerCase().includes(query));
+  }, [projectGroups, projectQuery]);
+  const visibleProjectGroups = projectOverviewOpen
+    ? (projectListExpanded ? filteredProjectGroups : filteredProjectGroups.slice(0, PROJECT_PREVIEW_LIMIT))
+    : [];
   const recentSessions = useMemo(() => sortSessionsByUpdatedAt(sessions).slice(0, visibleCount), [sessions, visibleCount]);
   const taskGroups = useMemo(() => {
     const sessionMap = new Map(sessions.map((session) => [session.id, session]));
@@ -3955,92 +4453,117 @@ function SessionList({
   }
 
   useEffect(() => setWorkspaceVisibleCount(DEFAULT_VISIBLE_GROUP_SESSIONS), [activeWorkspace]);
+  useEffect(() => {
+    try { localStorage.setItem(pinnedProjectsStorageKey, JSON.stringify(pinnedProjects)); } catch { /* browser storage is optional */ }
+  }, [pinnedProjects]);
+
+  function toggleProjectPin(workspace: string) {
+    setPinnedProjects((current) => current.includes(workspace)
+      ? current.filter((item) => item !== workspace)
+      : [workspace, ...current]);
+  }
 
   return (
     <div className="sessionList">
-      {mode === "workspace" && activeGroup ? (
-        <div className="workspaceFilterRow">
-          <label htmlFor={workspaceFilterId}>工作目录</label>
-          <div className="workspaceSelectControl">
-            <select
-              id={workspaceFilterId}
-              aria-label="按工作目录筛选"
-              value={activeWorkspace}
-              onChange={(event) => setSelectedWorkspace(event.target.value)}
-            >
-              {groups.map((group) => (
-                <option value={group.workspace} key={group.workspace}>
-                  {workspaceDisplayName(group.workspace)} · {group.sessions.length} 个会话
-                </option>
-              ))}
-            </select>
-            <button
-              className="copyPathButton"
-              type="button"
-              title={copiedWorkspace === activeGroup.workspace ? "已复制" : "复制路径"}
-              aria-label={`复制路径 ${activeGroup.workspace}`}
-              onClick={() => copyWorkspacePath(activeGroup.workspace)}
-            >
-              <span aria-hidden="true">{copiedWorkspace === activeGroup.workspace ? "✓" : "⧉"}</span>
-            </button>
-            {onCreateSession ? (
-              <button
-                className="copyPathButton newSessionPathButton"
-                type="button"
-                title={creatingSessionWorkspace === activeGroup.workspace ? "正在创建会话" : "在此目录新增会话"}
-                aria-label={`在 ${activeGroup.workspace} 新增会话`}
-                onClick={() => void onCreateSession(activeGroup.workspace)}
-                disabled={Boolean(creatingSessionWorkspace)}
-              >
-                <span aria-hidden="true">{creatingSessionWorkspace === activeGroup.workspace ? "…" : "+"}</span>
+      {mode === "workspace" ? (
+        <>
+          <section className={`projectOverview${projectOverviewOpen ? " open" : " collapsed"}`} aria-label="项目列表">
+            <div className="projectOverviewHeading">
+              <button className="projectOverviewToggle" type="button" aria-expanded={projectOverviewOpen} onClick={() => setProjectOverviewOpen((value) => !value)}>
+                <span>
+                  <span className="workspaceFilterLabel">项目</span>
+                  <strong>按项目浏览会话</strong>
+                </span>
+                <span className="projectOverviewCount">{groups.length} 个项目{pinnedProjects.length ? ` · ${pinnedProjects.length} 个置顶` : ""} <b>{projectOverviewOpen ? "⌃" : "⌄"}</b></span>
               </button>
-            ) : null}
-          </div>
-          <p className="workspacePath"><span>Codex 服务所在机器上的路径（不是手机目录）</span><code>{activeGroup.workspace}</code></p>
-        </div>
-      ) : null}
-
-      {mode === "workspace" && activeGroup ? (() => {
-        const visibleSessions = activeGroup.sessions.slice(0, workspaceVisibleCount);
-        const hiddenCount = activeGroup.sessions.length - visibleSessions.length;
-
-        return (
-          <section className="sessionWorkspaceGroup" aria-label={`${activeGroup.workspace} 的会话`}>
-            <div className="workspaceGroupSummary">
-              <p className="muted">
-                {activeGroup.sessions.length} 个会话 · 已显示 {visibleSessions.length} 个
-              </p>
             </div>
-            <div className="workspaceGroupList">
-              {visibleSessions.map((session) => (
-                <SessionItem
-                  key={session.id}
-                  session={session}
-                  selected={isSameSession(session, selectedSessionId)}
-                  onSelect={onSelect}
-                  onMetadataSaved={onMetadataSaved}
-                />
-              ))}
-            </div>
-            {activeGroup.sessions.length > DEFAULT_VISIBLE_GROUP_SESSIONS ? (
-              <button className="ghostButton workspaceToggleButton" type="button" onClick={() => setWorkspaceVisibleCount((count) => hiddenCount > 0 ? count + 20 : DEFAULT_VISIBLE_GROUP_SESSIONS)}>
-                {hiddenCount > 0 ? `显示更多会话（剩余 ${hiddenCount} 个）` : "收起会话"}
-              </button>
-            ) : null}
+            {projectOverviewOpen ? <>
+              <div className="projectOverviewTools">
+                <input aria-label="搜索项目" value={projectQuery} onChange={(event) => { setProjectQuery(event.target.value); setProjectListExpanded(true); }} placeholder="搜索项目名称或路径…" />
+                {filteredProjectGroups.length > PROJECT_PREVIEW_LIMIT && !projectQuery.trim() ? <button className="ghostButton" type="button" onClick={() => setProjectListExpanded((value) => !value)}>{projectListExpanded ? "收起项目" : `显示全部项目（${filteredProjectGroups.length}）`}</button> : null}
+              </div>
+              <div className="projectGrid">
+                {visibleProjectGroups.map((group) => {
+                  const latest = group.sessions[0];
+                  const selected = group.workspace === activeWorkspace;
+                  const pinned = pinnedProjects.includes(group.workspace);
+                  return (
+                    <article className={`projectCard${selected ? " selected" : ""}${pinned ? " pinned" : ""}`} key={group.workspace}>
+                      <button
+                        className="projectCardMain"
+                        type="button"
+                        aria-pressed={selected}
+                        aria-label={`打开项目：${workspaceDisplayName(group.workspace)}`}
+                        onClick={() => setSelectedWorkspace(group.workspace)}
+                      >
+                        <span className="projectCardTopline"><UiIcon name="folder" /><strong>{workspaceDisplayName(group.workspace)}</strong>{pinned ? <span className="projectPinnedMark" title="已置顶">★</span> : null}</span>
+                        <span className="projectCardPath" title={group.workspace}>{group.workspace}</span>
+                        <span className="projectCardMeta">{group.sessions.length} 个会话{latest ? ` · 最近 ${formatDateTime(latest.updatedAt)}` : ""}</span>
+                      </button>
+                      <div className="projectCardActions">
+                        <button className="iconButton" type="button" aria-label={pinned ? `取消置顶项目 ${group.workspace}` : `置顶项目 ${group.workspace}`} title={pinned ? "取消置顶" : "置顶项目"} onClick={() => toggleProjectPin(group.workspace)}>{pinned ? "★" : "☆"}</button>
+                        <button className="iconButton" type="button" aria-label={`复制项目路径 ${group.workspace}`} title="复制项目路径" onClick={() => void copyWorkspacePath(group.workspace)}>{copiedWorkspace === group.workspace ? "✓" : "⧉"}</button>
+                        {onCreateSession ? <button className="iconButton" type="button" aria-label={`在 ${group.workspace} 新增会话`} title="在此项目新建会话" onClick={() => void onCreateSession(group.workspace)} disabled={Boolean(creatingSessionWorkspace)}>{creatingSessionWorkspace === group.workspace ? "…" : "+"}</button> : null}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+              {!visibleProjectGroups.length ? <p className="projectEmpty">没有匹配的项目</p> : null}
+            </> : null}
           </section>
-        );
-      })() : null}
+
+          {activeGroup ? (() => {
+            const visibleSessions = activeGroup.sessions.slice(0, workspaceVisibleCount);
+            const hiddenCount = activeGroup.sessions.length - visibleSessions.length;
+            const latest = sortSessionsByUpdatedAt(activeGroup.sessions)[0];
+            return (
+              <section className="sessionWorkspaceGroup projectSessionGroup" aria-label={`${activeGroup.workspace} 的会话`}>
+                <div className="projectSelectedHeader">
+                  <div className="projectSelectedTitle">
+                    <span className="workspaceFilterLabel">当前项目</span>
+                    <strong>{workspaceDisplayName(activeGroup.workspace)}</strong>
+                    <small>{activeGroup.sessions.length} 个会话{latest ? ` · 最近更新 ${formatDateTime(latest.updatedAt)}` : ""}</small>
+                  </div>
+                  <button className="copyPathButton" type="button" title={copiedWorkspace === activeGroup.workspace ? "已复制" : "复制路径"} aria-label={`复制路径 ${activeGroup.workspace}`} onClick={() => void copyWorkspacePath(activeGroup.workspace)}>
+                    <span aria-hidden="true">{copiedWorkspace === activeGroup.workspace ? "✓" : "⧉"}</span>
+                  </button>
+                </div>
+                <p className="workspacePath"><span>项目路径（Codex 服务所在机器）</span><code>{activeGroup.workspace}</code></p>
+                <div className="workspaceGroupSummary">
+                  <p className="muted">已显示 {visibleSessions.length} 个会话</p>
+                </div>
+                <div className="workspaceGroupList">
+                  {visibleSessions.map((session) => (
+                    <SessionItem
+                      key={session.id}
+                      session={session}
+                      hosts={hosts}
+                      selected={isSameSession(session, selectedSessionId)}
+                      onSelect={onSelect}
+                      onMetadataSaved={onMetadataSaved}
+                    />
+                  ))}
+                </div>
+                {activeGroup.sessions.length > DEFAULT_VISIBLE_GROUP_SESSIONS ? (
+                  <button className="ghostButton workspaceToggleButton" type="button" onClick={() => setWorkspaceVisibleCount((count) => hiddenCount > 0 ? count + 20 : DEFAULT_VISIBLE_GROUP_SESSIONS)}>
+                    {hiddenCount > 0 ? `显示更多会话（剩余 ${hiddenCount} 个）` : "收起会话"}
+                  </button>
+                ) : null}
+              </section>
+            );
+          })() : null}
+        </>
+      ) : null}
 
       {mode === "recent" ? (
         <section className="sessionWorkspaceGroup recentSessionGroup" aria-label="最近修改的会话">
-          <div className="workspaceGroupSummary">
-            <p className="muted">最近更新 · {recentSessions.length} 个会话</p>
-          </div>
           <div className="workspaceGroupList recentSessionList">
             {recentSessions.map((session) => (
               <SessionItem
                 key={session.id}
                 session={session}
+                hosts={hosts}
                 selected={isSameSession(session, selectedSessionId)}
                 onSelect={onSelect}
                 onMetadataSaved={onMetadataSaved}
@@ -4057,7 +4580,7 @@ function SessionList({
               <button className="unassignedToggle" type="button" aria-expanded={unassignedOpen} onClick={() => setUnassignedOpen((value) => !value)}><span>未归类会话 <small>{taskGroups.unassigned.length} 个</small></span><span>{unassignedOpen ? "收起 ↑" : "展开 ↓"}</span></button>
               {unassignedOpen ? <div className="workspaceGroupList">
                 {taskGroups.unassigned.slice(0, unassignedVisibleCount).map((session) => (
-                  <SessionItem key={session.id} session={session} selected={isSameSession(session, selectedSessionId)} onSelect={onSelect} onMetadataSaved={onMetadataSaved} />
+                  <SessionItem key={session.id} session={session} hosts={hosts} selected={isSameSession(session, selectedSessionId)} onSelect={onSelect} onMetadataSaved={onMetadataSaved} />
                 ))}
               </div> : null}
               {unassignedOpen && unassignedVisibleCount < taskGroups.unassigned.length ? <button className="ghostButton sessionLoadMore" type="button" onClick={() => setUnassignedVisibleCount((count) => count + 20)}>显示更多未归类会话</button> : null}
@@ -4091,17 +4614,29 @@ function groupSessionsByWorkspace(sessions: SessionSummary[]): { workspace: stri
     }));
 }
 
+function HostBadge({ host, fallback }: { host?: HostSummary; fallback?: string }) {
+  const name = host?.name ?? fallback ?? "本机";
+  return (
+    <span className={`sessionHostBadge ${host?.transport ?? "local"}`} title={host?.sshAlias ?? name}>
+      <UiIcon name={host?.transport ?? "local"} /><span>{name}</span>
+    </span>
+  );
+}
+
 function SessionItem({
   session,
+  hosts,
   selected,
   onSelect,
   onMetadataSaved
 }: {
   session: SessionSummary;
+  hosts: HostSummary[];
   selected: boolean;
   onSelect: (session: SessionSummary) => void;
   onMetadataSaved: (session: SessionSummary) => void;
 }) {
+  const host = hosts.find((item) => item.id === session.hostId);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(session.remarkTitle ?? session.title);
   const [saving, setSaving] = useState(false);
@@ -4121,7 +4656,7 @@ function SessionItem({
     setError(null);
 
     try {
-      const response = await updateSessionMetadata(session.id, nextTitle);
+      const response = await updateSessionMetadata(session.id, nextTitle, session.hostId);
       onMetadataSaved(response.session);
       setTitleDraft(response.session.remarkTitle ?? response.session.title);
     } catch (caught) {
@@ -4192,11 +4727,12 @@ function SessionItem({
               onClick={() => onSelect(session)}
             >
               <span className="sessionTitleRow"><span className="sessionTitleText">{session.title}</span>{session.status !== "history" ? <StatusBadge status={session.status} /> : null}</span>
-              <span className="sessionSummary">{session.summary}</span>
+              {session.summary && session.summary !== session.title ? <span className="sessionSummary">{session.summary}</span> : null}
               <span className="sessionMeta">
-                <span title={session.workspace}><UiIcon name="folder" />{workspaceDisplayName(session.workspace)}</span>
-                <time dateTime={session.updatedAt}>{formatDateTime(session.updatedAt)}</time>
+                <HostBadge host={host} fallback={session.hostId} />
+                <span className="sessionFolder" title={session.workspace}><UiIcon name="folder" /><span>{workspaceDisplayName(session.workspace)}</span></span>
               </span>
+              <time dateTime={session.updatedAt}>{formatDateTime(session.updatedAt)}</time>
             </button>
           )}
         {error ? <div className="errorText">{error}</div> : null}
@@ -4212,181 +4748,6 @@ function SessionItem({
 }
 
 
-type MarkdownBlock =
-  | { type: "heading"; level: 1 | 2 | 3; text: string }
-  | { type: "paragraph"; text: string }
-  | { type: "code"; language: string | null; text: string }
-  | { type: "quote"; text: string }
-  | { type: "list"; ordered: boolean; items: string[] };
-
-function parseMarkdownBlocks(text: string): MarkdownBlock[] {
-  // Realtime/history payloads can be incomplete while an item is being
-  // materialized. Rendering a missing body must not tear down the workspace.
-  const normalizedText = text ?? "";
-  const lines = normalizedText.replace(/\r\n/g, "\n").split("\n");
-  const blocks: MarkdownBlock[] = [];
-  let paragraph: string[] = [];
-  let index = 0;
-
-  function flushParagraph() {
-    if (paragraph.length === 0) return;
-    blocks.push({ type: "paragraph", text: paragraph.join("\n") });
-    paragraph = [];
-  }
-
-  while (index < lines.length) {
-    const line = lines[index];
-    const trimmed = line.trim();
-
-    if (trimmed.length === 0) {
-      flushParagraph();
-      index += 1;
-      continue;
-    }
-
-    const fence = trimmed.match(/^```(.*)$/);
-    if (fence) {
-      flushParagraph();
-      const language = fence[1]?.trim() || null;
-      const code: string[] = [];
-      index += 1;
-      while (index < lines.length && !lines[index].trim().startsWith("```")) {
-        code.push(lines[index]);
-        index += 1;
-      }
-      if (index < lines.length) index += 1;
-      blocks.push({ type: "code", language, text: code.join("\n") });
-      continue;
-    }
-
-    const heading = trimmed.match(/^(#{1,3})\s+(.+)$/);
-    if (heading) {
-      flushParagraph();
-      blocks.push({ type: "heading", level: heading[1].length as 1 | 2 | 3, text: heading[2] });
-      index += 1;
-      continue;
-    }
-
-    if (trimmed.startsWith(">")) {
-      flushParagraph();
-      const quote: string[] = [];
-      while (index < lines.length && lines[index].trim().startsWith(">")) {
-        quote.push(lines[index].trim().replace(/^>\s?/, ""));
-        index += 1;
-      }
-      blocks.push({ type: "quote", text: quote.join("\n") });
-      continue;
-    }
-
-    const unordered = trimmed.match(/^[-*]\s+(.+)$/);
-    const ordered = trimmed.match(/^\d+[.)]\s+(.+)$/);
-    if (unordered || ordered) {
-      flushParagraph();
-      const items: string[] = [];
-      const orderedList = Boolean(ordered);
-      while (index < lines.length) {
-        const itemLine = lines[index].trim();
-        const item = orderedList ? itemLine.match(/^\d+[.)]\s+(.+)$/) : itemLine.match(/^[-*]\s+(.+)$/);
-        if (!item) break;
-        items.push(item[1]);
-        index += 1;
-      }
-      blocks.push({ type: "list", ordered: orderedList, items });
-      continue;
-    }
-
-    paragraph.push(line);
-    index += 1;
-  }
-
-  flushParagraph();
-  return blocks.length > 0 ? blocks : [{ type: "paragraph", text: normalizedText }];
-}
-
-function renderMarkdownBlock(block: MarkdownBlock, index: number) {
-  switch (block.type) {
-    case "heading": {
-      const Heading = (`h${block.level}` as "h1" | "h2" | "h3");
-      return <Heading key={index}>{renderInlineMarkdown(block.text)}</Heading>;
-    }
-    case "code":
-      return (
-        <div className="markdownCode" key={index}>
-          {block.language ? <span>{block.language}</span> : null}
-          <pre tabIndex={0}><code>{block.text}</code></pre>
-        </div>
-      );
-    case "quote":
-      return <blockquote key={index}>{renderInlineMarkdown(block.text)}</blockquote>;
-    case "list": {
-      const List = block.ordered ? "ol" : "ul";
-      return (
-        <List key={index}>
-          {block.items.map((item, itemIndex) => (
-            <li key={itemIndex}>{renderInlineMarkdown(item)}</li>
-          ))}
-        </List>
-      );
-    }
-    case "paragraph":
-    default:
-      return <p key={index}>{renderInlineMarkdown(block.text)}</p>;
-  }
-}
-
-function renderInlineMarkdown(text: string): ReactNode[] {
-  const nodes: ReactNode[] = [];
-  const pattern = /(!?\[[^\]]+\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|_[^_]+_)/g;
-  let cursor = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = pattern.exec(text)) !== null) {
-    if (match.index > cursor) nodes.push(...renderLineBreaks(text.slice(cursor, match.index), nodes.length));
-    const token = match[0];
-    nodes.push(renderInlineToken(token, nodes.length));
-    cursor = match.index + token.length;
-  }
-
-  if (cursor < text.length) nodes.push(...renderLineBreaks(text.slice(cursor), nodes.length));
-  return nodes;
-}
-
-function renderLineBreaks(text: string, startIndex: number): ReactNode[] {
-  const parts = text.split("\n");
-  return parts.flatMap((part, index) => (index === 0 ? [part] : [<br key={`br-${startIndex}-${index}`} />, part]));
-}
-
-function renderInlineToken(token: string, key: number): ReactNode {
-  const image = token.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
-  if (image) {
-    const src = image[2];
-    const safeSrc = /^https?:\/\//.test(src) || src.startsWith("/") || src.startsWith("data:image/") ? src : undefined;
-    return safeSrc ? <img className="markdownImage" src={safeSrc} alt={image[1]} key={key} /> : <span key={key}>{image[1]}</span>;
-  }
-
-  const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-  if (link) {
-    const href = link[2];
-    const safeHref = /^https?:\/\//.test(href) || href.startsWith("/") ? href : undefined;
-    return safeHref ? (
-      <a href={safeHref} key={key} target="_blank" rel="noreferrer" download={href.startsWith("/") ? true : undefined}>
-        {link[1]}
-      </a>
-    ) : (
-      <span key={key}>{link[1]}</span>
-    );
-  }
-
-  if (token.startsWith("`") && token.endsWith("`")) return <code key={key}>{token.slice(1, -1)}</code>;
-  if ((token.startsWith("**") && token.endsWith("**")) || (token.startsWith("__") && token.endsWith("__"))) {
-    return <strong key={key}>{token.slice(2, -2)}</strong>;
-  }
-  if ((token.startsWith("*") && token.endsWith("*")) || (token.startsWith("_") && token.endsWith("_"))) {
-    return <em key={key}>{token.slice(1, -1)}</em>;
-  }
-  return token;
-}
-
 function StatusBadge({ status }: { status: SessionStatus }) {
   return <span className={`statusBadge ${status}`}>{statusLabel(status)}</span>;
 }
@@ -4396,16 +4757,18 @@ function Shell({
   action,
   children,
   reserveFloatingStatus = false,
+  mobileNavigation = false,
   desktopWorkspace = false
 }: {
   title: string;
   action?: React.ReactNode;
   children: React.ReactNode;
   reserveFloatingStatus?: boolean;
+  mobileNavigation?: boolean;
   desktopWorkspace?: boolean;
 }) {
   return (
-    <main className={`appShell${reserveFloatingStatus ? " reserveFloatingStatus" : ""}${desktopWorkspace ? " desktopWorkspaceShell" : ""}`}>
+    <main className={`appShell${mobileNavigation ? " withNavigation" : ""}${reserveFloatingStatus ? " reserveFloatingStatus" : ""}${desktopWorkspace ? " desktopWorkspaceShell" : ""}`}>
       <header className="topbar">
         <div className="topbarLeading">
           <span className="brandMark"><UiIcon name="terminal" /></span>
@@ -4417,16 +4780,6 @@ function Shell({
     </main>
   );
 }
-
-function InfoItem({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="infoItem">
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
-  );
-}
-
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -4482,6 +4835,19 @@ function wsStatusLabel(status: WebSocketStatus): string {
     case "idle":
     default:
       return "实时未连接";
+  }
+}
+
+function taskStatusLabel(status: TaskSummary["status"]): string {
+  switch (status) {
+    case "starting": return "启动中";
+    case "running": return "运行中";
+    case "waiting_input": return "等待输入";
+    case "waiting_user": return "等待回答";
+    case "waiting_approval": return "等待审批";
+    case "completed": return "已完成";
+    case "failed": return "失败";
+    case "idle": default: return "未运行";
   }
 }
 
@@ -4638,6 +5004,10 @@ function formatDateTime(value: string): string {
     hour: "2-digit",
     minute: "2-digit"
   }).format(date);
+}
+
+function formatOptionalDateTime(value: string | null | undefined): string {
+  return value ? formatDateTime(value) : "暂无";
 }
 
 async function copyTextToClipboard(value: string): Promise<boolean> {

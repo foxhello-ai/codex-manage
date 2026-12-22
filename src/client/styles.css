@@ -224,27 +224,6 @@ h2 {
   gap: 12px;
 }
 
-.infoItem {
-  min-width: 0;
-  border: 1px solid #d9e0e7;
-  border-radius: 8px;
-  padding: 14px;
-  background: #ffffff;
-}
-
-.infoItem span {
-  display: block;
-  margin-bottom: 8px;
-  color: #5f6f7a;
-  font-size: 0.86rem;
-}
-
-.infoItem strong {
-  display: block;
-  overflow-wrap: anywhere;
-  font-size: 0.98rem;
-}
-
 .commentaryDetails {
   width: min(88%, 860px);
   justify-self: start;
@@ -1609,7 +1588,6 @@ textarea::placeholder {
 
 .topbar,
 .loginPanel,
-.infoItem,
 .settingsSection,
 .healthOverview {
   border-color: #3a3a3c;
@@ -1634,7 +1612,6 @@ textarea::placeholder {
 
 .muted,
 .eyebrow,
-.infoItem span,
 .settingsRow span {
   color: #aeaeb2;
 }
@@ -1707,200 +1684,63 @@ textarea::placeholder {
   color: #aeaeb2;
 }
 
-/* Conversation navigation and settings presentation refinements. */
-
-.settingsPage {
-  width: min(100%, 1080px);
+/* Settings and the connection center share header, status and control colors. */
+.settingsPage, .hostManagementPage {
+  min-width: 0;
+  width: min(100%, 1000px);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   margin: 0 auto;
+  padding: 16px env(safe-area-inset-right) 32px env(safe-area-inset-left);
 }
-
 .settingsPage .healthOverview {
-  position: relative;
-  min-height: 104px;
-  border: 1px solid #295d43;
-  border-left: 4px solid #30d158;
+  min-height: 76px;
+  flex-direction: row;
+  align-items: center;
+  border: 1px solid var(--ui-line);
   border-radius: 14px;
-  padding: 18px 20px;
-  color: #d9ffe1;
-  background: linear-gradient(135deg, #173d27 0%, #1d2d25 100%);
-  box-shadow: 0 10px 24px rgb(0 0 0 / 16%);
+  background: var(--ui-accent-soft);
 }
-
-.settingsPage .healthOverview::before {
-  width: 9px;
-  height: 9px;
-  content: "";
-  position: absolute;
-  top: 21px;
-  left: 20px;
-  border-radius: 50%;
-  background: #30d158;
-  box-shadow: 0 0 0 5px rgb(48 209 88 / 16%);
+.settingsPage .healthOverview.unknown { background: var(--ui-surface); }
+.settingsPage .healthOverview.unhealthy { background: var(--ui-red-soft); }
+.settingsPage .healthOverview strong { font-size: 17px; color: var(--ui-accent); }
+.settingsPage .healthOverview.unknown strong { color: var(--ui-secondary); }
+.settingsPage .healthOverview.unhealthy strong { color: var(--ui-red); }
+.settingsPage .healthOverview p, .settingsPage .healthOverview > span { color: var(--ui-text); font-size: 13px; font-weight: 400; }
+.settingsPage .settingsSection, .settingsPage .settingsSectionHeader, .settingsPage .settingsRow {
+  border-color: var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-text);
 }
-
-.settingsPage .healthOverview > div {
-  padding-left: 23px;
+.settingsPage .settingsSection { border-radius: 14px; }
+.settingsPage .settingsSectionHeader { min-height: 56px; padding: 5px 16px; }
+.settingsPage .settingsSectionHeader h3 { color: var(--ui-text); font-size: 15px; }
+.settingsPage .settingsSectionHeader > span { color: var(--ui-secondary); font-size: 12px; }
+.settingsPage .settingsRow { min-height: 50px; padding: 10px 16px; overflow-wrap: anywhere; }
+.settingsPage .settingsRow span, .settingsPage .settingsRow small { color: var(--ui-secondary); font-size: 13px; }
+.settingsPage .settingsRow strong { color: var(--ui-text); font-size: 14px; font-weight: 500; }
+.settingsPage .settingsRow .monospaceValue { font-size: 13px; }
+.settingsPage .diagnosticBadge.ready { border-color: transparent; color: var(--ui-accent); background: var(--ui-accent-soft); }
+.settingsPage .diagnosticBadge.failed { border-color: transparent; color: var(--ui-red); background: var(--ui-red-soft); }
+.settingsPage .settingsSection .ghostButton {
+  min-height: 44px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  padding: 6px 12px;
+  color: var(--ui-text);
+  background: var(--ui-raised);
+  font-size: 13px;
 }
-
-.settingsPage .healthOverview p {
-  margin: 0 0 6px;
-  color: #9ce7b2;
-  font-size: 0.75rem;
-  letter-spacing: 0.04em;
-}
-
-.settingsPage .healthOverview strong {
-  color: #f5fff7;
-  font-size: 1.08rem;
-}
-
-.settingsPage .healthOverview > span {
-  color: #b9d9c2;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.74rem;
-}
-
-.settingsPage .healthOverview.unhealthy,
-.settingsPage .healthOverview.unknown {
-  border-color: #7b3835;
-  border-left-color: #ff453a;
-  color: #ffe9e7;
-  background: linear-gradient(135deg, #512022 0%, #302326 100%);
-}
-
-.settingsPage .healthOverview.unhealthy::before,
-.settingsPage .healthOverview.unknown::before {
-  background: #ff453a;
-  box-shadow: 0 0 0 5px rgb(255 69 58 / 16%);
-}
-
-.settingsPage .healthOverview.unhealthy p,
-.settingsPage .healthOverview.unknown p,
-.settingsPage .healthOverview.unhealthy > span,
-.settingsPage .healthOverview.unknown > span {
-  color: #f2b8b5;
-}
-
-.settingsPage .settingsSection {
-  border: 1px solid #3f3f43;
-  border-radius: 14px;
-  background: #28282a;
-  box-shadow: 0 8px 22px rgb(0 0 0 / 14%);
-}
-
-.settingsPage .settingsSectionHeader {
-  position: relative;
-  min-height: 58px;
-  border-bottom: 1px solid #3f3f43;
-  padding: 0 18px 0 22px;
-  background: #303034;
-}
-
-.settingsPage .settingsSectionHeader::before {
-  width: 4px;
-  height: 22px;
-  content: "";
-  position: absolute;
-  left: 0;
-  border-radius: 0 4px 4px 0;
-  background: #0a84ff;
-}
-
-.settingsPage .settingsSectionHeader h3 {
-  color: #f5f5f7;
-  font-size: 0.92rem;
-  letter-spacing: 0.01em;
-}
-
-.settingsPage .settingsSectionHeader > span {
-  color: #aeaeb2;
-  font-size: 0.7rem;
-  letter-spacing: 0.04em;
-}
-
-.settingsPage .settingsRows {
-  background: #28282a;
-}
-
-.settingsPage .settingsRow {
-  min-height: 56px;
-  grid-template-columns: minmax(150px, 0.34fr) minmax(0, 1fr);
-  gap: 20px;
-  border-bottom-color: #3a3a3c;
-  padding: 10px 18px;
-}
-
-.settingsPage .settingsRow span {
-  color: #aeaeb2;
-  font-size: 0.8rem;
-}
-
-.settingsPage .settingsRow strong {
-  min-width: 0;
-  color: #f5f5f7;
-  font-size: 0.82rem;
-  font-weight: 650;
-}
-
-.settingsPage .settingsRow .monospaceValue {
-  justify-self: end;
-  max-width: 100%;
-  overflow: hidden;
-  border: 0;
-  border-radius: 0;
-  padding: 0;
-  color: #f5f5f7;
-  background: transparent;
-  font-size: 0.74rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.settingsPage .diagnosticBadge.ready {
-  border-color: #2d8650;
-  color: #9ce7b2;
-  background: #173d27;
-}
-
-.settingsPage .diagnosticBadge.failed {
-  border-color: #8f3935;
-  color: #ffb3ae;
-  background: #512022;
-}
-
+.settingsPage .settingsSection .settingsHeaderButton { color: var(--ui-accent); background: transparent; border: 0; padding: 4px 0 4px 8px; }
+.settingsPage .settingsSection .ghostButton:hover:not(:disabled) { background: var(--ui-accent-soft); }
+.settingsPage .hostDiagnosticRow { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+.hostDiagnosticRow > div { min-width: 0; display: grid; justify-items: start; gap: 4px; }
+.hostDiagnosticRow strong { text-align: left; }
+.settingsPage .hostDiagnosticRow small { font-size: 12px; }
 @media (max-width: 767px) {
-
-  .settingsPage {
-    gap: 12px;
-  }
-
-  .settingsPage .healthOverview {
-    min-height: 96px;
-    padding: 16px;
-  }
-
-  .settingsPage .healthOverview > span {
-    align-self: flex-end;
-  }
-
-  .settingsPage .settingsSectionHeader {
-    min-height: 52px;
-    padding: 0 14px 0 18px;
-  }
-
-  .settingsPage .settingsRow {
-    grid-template-columns: 1fr;
-    gap: 6px;
-    padding: 11px 14px;
-  }
-
-  .settingsPage .settingsRow strong,
-  .settingsPage .settingsRow .monospaceValue {
-    justify-self: stretch;
-    text-align: left;
-  }
+  .settingsPage { gap: 12px; padding-top: 0; }
+  .settingsPage .settingsSectionHeader, .settingsPage .settingsRow { padding-inline: 14px; }
 }
 
 /* Login surface override kept last so it wins on desktop and mobile. */
@@ -2698,3 +2538,124 @@ textarea::placeholder {
   }
 }
 .dialogEyebrow { margin: 0; color: #32d158; font-size: .7rem; font-weight: 800; letter-spacing: .12em; }
+
+
+/* Host management uses the same dark surfaces as the library and sheets. */
+.hostManagementPage { gap: 22px; }
+.managementHeader, .hostCardHeader, .hostCardActions, .hostIdentity, .hostConfigNote summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.managementHeader h2 { margin: 0; font-size: 26px; font-weight: 600; }
+.managementHeader .ghostButton, .hostCardActions .ghostButton {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-left: auto;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  padding: 0 14px;
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  font-size: 14px;
+}
+.managementHeader .iconButton { color: var(--ui-secondary); background: transparent; border: 0; }
+.managementHeader .ghostButton .uiIcon { width: 16px; }
+.hostCardActions .ghostButton { background: var(--ui-raised); }
+.managementHeader button:hover:not(:disabled), .hostCardActions button:hover:not(:disabled) { color: var(--ui-accent); background: var(--ui-accent-soft); }
+.connectionOverview, .hostCard {
+  min-width: 0;
+  border: 1px solid var(--ui-line);
+  border-radius: 16px;
+  background: var(--ui-surface);
+}
+.connectionOverview {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 20px 0;
+}
+.connectionStat {
+  display: grid;
+  gap: 4px;
+  color: var(--ui-secondary);
+  text-align: center;
+  font-size: 13px;
+}
+.connectionStat + .connectionStat { border-left: 1px solid var(--ui-line); }
+.connectionStat strong { color: var(--status-color, var(--ui-text)); font-size: 26px; line-height: 1.25; font-weight: 600; }
+.hostManagementPage .ready { --status-color: var(--ui-accent); --status-bg: var(--ui-accent-soft); }
+.hostManagementPage .pending { --status-color: var(--ui-amber); --status-bg: var(--ui-amber-soft); }
+.hostManagementPage .failed { --status-color: var(--ui-red); --status-bg: var(--ui-red-soft); }
+.hostCards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 294px), 1fr));
+  gap: 16px;
+}
+.hostCard {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px;
+}
+.hostCardHeader, .hostCardActions, .hostConfigNote summary { justify-content: space-between; }
+.hostIdentity, .hostIdentity > div { min-width: 0; overflow-wrap: anywhere; }
+.hostIdentity strong, .hostIdentity small { display: block; }
+.hostIdentity strong { font-size: 16px; font-weight: 600; line-height: 1.4; }
+.hostIdentity small { margin-top: 3px; color: var(--ui-secondary); font-size: 12px; }
+.hostTransportIcon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  height: 38px;
+  border-radius: 11px;
+  color: var(--ui-accent);
+  background: var(--ui-accent-soft);
+}
+.hostTransportIcon.ssh { color: var(--ui-ssh); background: var(--ui-ssh-soft); }
+.hostStatusPill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  padding: 5px 10px;
+  color: var(--status-color);
+  background: var(--status-bg);
+  font-size: 12px;
+}
+.hostStatusPill::before { content: ""; width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
+.hostCardDetails {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 12px;
+  margin: 0;
+  border-top: 1px solid var(--ui-line);
+  padding: 16px 0 0;
+  line-height: 1.5;
+}
+.hostCardDetails dt, .hostCardPid { color: var(--ui-secondary); font-size: 12px; }
+.hostCardDetails dd { margin: 3px 0 0; overflow-wrap: anywhere; font-size: 14px; font-variant-numeric: tabular-nums; }
+.hostCardError { margin: 0; padding: 10px; border-radius: 8px; color: var(--ui-red); background: var(--ui-red-soft); font-size: 13px; overflow-wrap: anywhere; }
+.hostCardActions { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--ui-line); }
+.hostConfigNote { color: var(--ui-secondary); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+.hostConfigNote summary { cursor: pointer; min-height: 44px; list-style: none; }
+.hostConfigNote summary::-webkit-details-marker { display: none; }
+.hostConfigNote[open] .uiIcon { transform: rotate(180deg); }
+.hostConfigNote code { color: var(--ui-text); }
+.hostConfigNote p { margin: 6px 0; }
+@media (max-width: 767px) {
+  .hostManagementPage { gap: 14px; padding-top: 0; }
+  .managementHeader { gap: 4px; }
+  .managementHeader h2 { font-size: 21px; }
+  .managementHeader .ghostButton { padding: 0 10px; font-size: 13px; }
+  .connectionOverview { padding: 14px 0; }
+  .connectionStat { font-size: 12px; }
+  .connectionStat strong { font-size: 22px; }
+  .hostCards { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .hostCard { gap: 14px; padding: 15px; }
+  .hostCardDetails { gap: 12px; padding-top: 12px; }
+}

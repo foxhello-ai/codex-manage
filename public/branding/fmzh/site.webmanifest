@@ -18,5 +18,21 @@
       "sizes": "512x512",
       "type": "image/png"
     }
+  ],
+  "lang": "zh-CN",
+  "description": "管理本机和 SSH 主机上的 Codex 会话与后台任务",
+  "shortcuts": [
+    {
+      "name": "会话",
+      "url": "/"
+    },
+    {
+      "name": "任务中心",
+      "url": "/tasks"
+    },
+    {
+      "name": "主机管理",
+      "url": "/settings/hosts"
+    }
   ]
 }

@@ -1,6 +1,17 @@
 import type { ReactNode } from "react";
 
 const paths = {
+  chat: <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3V6a2 2 0 0 1 1-2ZM8 9h9M8 13h5" />,
+  tasks: <path d="M3 6l2 2 4-4m3 2h9M3 13l2 2 4-4m3 2h9M3 20h18" />,
+  person: <><circle cx="12" cy="8" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></>,
+  bell: <path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 8H4c0-2 2-3 2-8M10 20q2 2 4 0" />,
+  arrowUp: <path d="M12 20V4m-7 7 7-7 7 7" />,
+  bolt: <path d="M14 2 4 14h7l-1 8L20 10h-7Z" />,
+  local: <><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M12 17v3M8 20h8" /></>,
+  ssh: <><rect x="3" y="3" width="18" height="7" rx="2" /><rect x="3" y="14" width="18" height="7" rx="2" /><path d="M7 6.5h1M7 17.5h1" /></>,
+  chevronDown: <path d="m6 9 6 6 6-6" />,
+  refresh: <path d="M20 10a8 8 0 1 0-.8 6M20 4v6h-6" />,
+  enter: <path d="M20 5v9H4m5-5-5 5 5 5" />,
   terminal: <><path d="m5 6 6 6-6 6M13 18h6" /></>,
   search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4.5 4.5" /></>,
   plus: <path d="M12 5v14M5 12h14" />,

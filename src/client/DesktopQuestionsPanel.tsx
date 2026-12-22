@@ -4,8 +4,8 @@ import type { DesktopQuestionsState, DesktopHistoryPage } from "../shared/deskto
 import type { ApprovalSummary } from "../shared/models";
 import { InteractionCard } from "./InteractionCard";
 
-export function DesktopQuestionsPanel({ sessionId, showUnavailable = false, onHistory }: {
-  sessionId: string; showUnavailable?: boolean; onHistory?: (history: DesktopHistoryPage) => void;
+export function DesktopQuestionsPanel({ sessionId, hostId, showUnavailable = false, onHistory }: {
+  sessionId: string; hostId?: string; showUnavailable?: boolean; onHistory?: (history: DesktopHistoryPage) => void;
 }) {
   const [state, setState] = useState<DesktopQuestionsState | null>(null);
   const [open, setOpen] = useState(false);
@@ -14,7 +14,9 @@ export function DesktopQuestionsPanel({ sessionId, showUnavailable = false, onHi
   const generation = useRef(0);
   const historyCallback = useRef(onHistory);
   historyCallback.current = onHistory;
-  const endpoint = `/api/sessions/${encodeURIComponent(sessionId)}/desktop-questions`;
+  const endpoint = hostId
+    ? `/api/hosts/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(sessionId)}/desktop-questions`
+    : `/api/sessions/${encodeURIComponent(sessionId)}/desktop-questions`;
   useEffect(() => {
     let stopped = false, timer: ReturnType<typeof setTimeout>;
     const controller = new AbortController();
