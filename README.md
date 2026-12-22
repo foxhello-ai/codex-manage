@@ -153,6 +153,64 @@ build-info.txt
 cat /opt/codex-manage/current/build-info.txt
 ```
 
+## SSH 远程 app-server（单实例、多主机）
+
+Codex Manage 默认在本机启动 `codex app-server`。如果希望只安装一份 Codex Manage，然后通过 SSH 操作远程开发机，可以把运行时切换为 SSH transport：
+
+```bash
+export CODEX_MANAGE_TRANSPORT=ssh
+export CODEX_MANAGE_SSH_ALIAS=devbox
+export CODEX_MANAGE_REMOTE_CODEX_PATH=codex
+# 可选：指定本机 ssh 可执行文件
+# export CODEX_MANAGE_SSH_PATH=/usr/bin/ssh
+```
+
+`CODEX_MANAGE_SSH_ALIAS` 必须是当前用户 `~/.ssh/config` 中已经配置好的 alias。服务端会以非交互模式启动：
+
+```text
+ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 devbox codex app-server
+```
+
+SSH 的 stdin/stdout 直接承载 app-server 的 JSON-RPC 流，因此会话、实时事件、审批和恢复仍由远程 `codex app-server` 处理。远程主机必须由同一个 SSH 用户安装并登录 Codex CLI，并准备项目目录和项目工具链；Codex Manage 不会上传 SSH 私钥或远程 Codex 凭证。
+
+当前版本支持在一个 Codex Manage 实例中配置多个 host。每个 host 拥有独立的 app-server、RuntimeManager、会话元数据、模型目录、审批和 WebSocket 事件流；浏览器只能选择服务端预配置的 host，不能动态传入任意 SSH alias 或命令。
+
+多主机配置使用 JSON 环境变量：
+
+```bash
+export CODEX_MANAGE_HOSTS='[
+  {"id":"local","name":"本机","transport":"local","codexCliPath":"codex"},
+  {"id":"oracle","name":"Oracle Server","transport":"ssh","sshAlias":"oracle.server4","remoteCodexCliPath":"codex"}
+]'
+export CODEX_MANAGE_DEFAULT_HOST_ID=oracle
+```
+
+如果只设置旧的 `CODEX_MANAGE_TRANSPORT`、`CODEX_MANAGE_SSH_ALIAS` 配置，系统会自动生成一个兼容的 legacy host。远程 host 的会话列表、详情、创建、恢复、输入、模型选择、审批和实时事件均通过对应远程 app-server 完成。附件上传、远程工作区文件下载、远程 JSONL 历史命令解析和桌面问题同步暂不伪装成本地能力：当前会明确返回不支持，远程文件应先通过 SSH/同步工具放到远端工作目录，再在会话中使用远程路径。
+
+阶段 2 已完成 runtime registry、host API、host 选择器、host 隔离和单元/真实 SSH 验证；阶段 3 已补充断线重连、连接诊断、后台任务中心和通知能力。跨主机文件能力仍属于后续阶段。首次接入前请先在终端验证：
+
+```bash
+ssh -T devbox codex --version
+ssh -T devbox codex app-server
+```
+
+不要为 app-server 额外开放公网端口；SSH host key 校验应沿用本机 `known_hosts`，不要配置 `StrictHostKeyChecking=no`。
+
+### 断线恢复、历史和后台任务
+
+每个 SSH host 都有独立的连接状态。Codex Manage 会记录 app-server 最近连接时间、最近 RPC 延迟、失败次数和退出原因。SSH/app-server 意外退出后会进行最多 5 次指数退避重连，延迟上限为 30 秒。设置与诊断页面可以逐个 host 查看状态并手动重连。
+
+远程历史通过对应 host 的 `thread/list`、`thread/read` 和 `thread/turns/list` 读取。管理端不会读取远程路径，也不会把远程 `~/.codex/sessions` 当成本地目录扫描。任务会话会持久化在管理端的任务文件中，浏览器关闭后远程 turn 仍由 app-server 处理，失败任务可以从任务面板恢复最近会话。
+
+SSH 连接断开时，正在执行的 turn 是否能继续取决于远端 SSH/app-server 进程的生命周期。需要跨管理服务重启保持长期运行时，应在远端增加 systemd、tmux 或其他 supervisor，后续阶段再接入受控 supervisor。
+
+#### “后台任务”和“会话分组”的区别
+
+- **后台任务**：运行态视图。用户在会话中发送消息后，Codex 正在处理的请求会自动进入这里，可按主机查看“运行中、等待审批、等待回复、已完成、失败”等状态；切换会话或手机页面不会丢失这项进度。它不是另一种会话，也不需要手动创建。
+- **会话分组**：整理视图。用户手动把同一项目、需求或问题下的多个会话放在一起，便于查找和继续；分组本身不会创建工作目录，也不会自动执行命令。
+
+因此，日常使用通常是：在“会话”里工作；需要离开当前页面观察执行进度时看“后台任务”；需要整理上下文时使用“会话分组”。
+
 ## 服务器前置条件
 
 在 Linux 服务器上准备一个专用用户，例如 `deploy`。这个用户必须同时满足：

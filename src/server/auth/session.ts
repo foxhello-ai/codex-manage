@@ -58,7 +58,7 @@ export function setAuthCookie(reply: FastifyReply, _config: AppConfig, userId = 
     signed: true,
     path: "/",
     maxAge: 60 * 60 * 24 * 7,
-    secure: false
+    secure: Boolean(_config.secureAccess)
   });
 }
 

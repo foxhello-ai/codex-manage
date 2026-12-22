@@ -136,11 +136,88 @@ describe("loadConfig", () => {
     }
   });
 
+  it("loads SSH app-server transport settings", () => {
+    const previous = {
+      CODEX_MANAGE_TRANSPORT: process.env.CODEX_MANAGE_TRANSPORT,
+      CODEX_MANAGE_SSH_ALIAS: process.env.CODEX_MANAGE_SSH_ALIAS,
+      CODEX_MANAGE_SSH_PATH: process.env.CODEX_MANAGE_SSH_PATH,
+      CODEX_MANAGE_REMOTE_CODEX_PATH: process.env.CODEX_MANAGE_REMOTE_CODEX_PATH,
+      CODEX_WEB_PASSWORD: process.env.CODEX_WEB_PASSWORD
+    };
+    try {
+      process.env.CODEX_WEB_PASSWORD = "configured-password";
+      process.env.CODEX_MANAGE_TRANSPORT = "ssh";
+      process.env.CODEX_MANAGE_SSH_ALIAS = "devbox";
+      process.env.CODEX_MANAGE_SSH_PATH = "/usr/bin/ssh";
+      process.env.CODEX_MANAGE_REMOTE_CODEX_PATH = "/opt/codex/bin/codex";
+
+      expect(loadConfig()).toMatchObject({
+        appServerTransport: "ssh",
+        sshAlias: "devbox",
+        sshPath: "/usr/bin/ssh",
+        remoteCodexCliPath: "/opt/codex/bin/codex"
+      });
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
+  it("requires an SSH alias for SSH transport", () => {
+    const previous = {
+      CODEX_MANAGE_TRANSPORT: process.env.CODEX_MANAGE_TRANSPORT,
+      CODEX_MANAGE_SSH_ALIAS: process.env.CODEX_MANAGE_SSH_ALIAS,
+      CODEX_WEB_PASSWORD: process.env.CODEX_WEB_PASSWORD
+    };
+    try {
+      process.env.CODEX_WEB_PASSWORD = "configured-password";
+      process.env.CODEX_MANAGE_TRANSPORT = "ssh";
+      delete process.env.CODEX_MANAGE_SSH_ALIAS;
+      expect(() => loadConfig()).toThrow("CODEX_MANAGE_SSH_ALIAS");
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
   it("validates CLI versions with or without the codex-cli prefix", () => {
     expect(() => validateCodexCliVersion("codex-cli 0.149.0", "0.149.0")).not.toThrow();
     expect(() => validateCodexCliVersion("codex-cli 0.149.0", "codex-cli 0.149.0")).not.toThrow();
     expect(() => validateCodexCliVersion("codex-cli 0.149.0", "0.148.0")).toThrow(
       "Codex CLI 版本不匹配"
     );
+  });
+});
+
+describe("multi-host configuration", () => {
+  it("parses local and SSH host runtimes and selects the configured default", () => {
+    vi.stubEnv("CODEX_WEB_PASSWORD", "configured-password");
+    vi.stubEnv("CODEX_MANAGE_DEFAULT_HOST_ID", "oracle");
+    vi.stubEnv("CODEX_MANAGE_HOSTS", JSON.stringify([
+      { id: "local", name: "本机", transport: "local", codexCliPath: "codex" },
+      { id: "oracle", name: "Oracle", transport: "ssh", sshAlias: "oracle.server4", remoteCodexCliPath: "codex" }
+    ]));
+    try {
+      const config = loadConfig();
+      expect(config.defaultHostId).toBe("oracle");
+      expect(config.hosts).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: "oracle", transport: "ssh", sshAlias: "oracle.server4" })
+      ]));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("rejects duplicate host IDs", () => {
+    vi.stubEnv("CODEX_WEB_PASSWORD", "configured-password");
+    vi.stubEnv("CODEX_MANAGE_HOSTS", JSON.stringify([
+      { id: "same", transport: "local" }, { id: "same", transport: "ssh", sshAlias: "oracle.server4" }
+    ]));
+    try { expect(() => loadConfig()).toThrow("Duplicate host id"); }
+    finally { vi.unstubAllEnvs(); }
   });
 });

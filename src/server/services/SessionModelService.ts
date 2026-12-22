@@ -21,14 +21,16 @@ export class SessionModelService {
   constructor(
     private readonly modelCatalog: Catalog,
     private readonly metadataStore: Metadata,
-    private readonly jsonlParser: Parser,
+    private readonly jsonlParser: Parser | undefined,
     private readonly runtimeManager: Runtime
   ) {}
 
   async getSessionModelState(sessionId: string): Promise<SessionModelState> {
     const runtime = this.runtimeManager.getRuntime(sessionId);
     const persisted = (await this.metadataStore.get(sessionId)).modelSelection;
-    const historical = await this.jsonlParser.readModelState(sessionId).catch(() => undefined);
+    const historical = this.jsonlParser
+      ? await this.jsonlParser.readModelState(sessionId).catch(() => undefined)
+      : undefined;
     const actualModel = runtime.status !== "history" && runtime.model !== null
       ? runtime.model
       : historical?.state.model ?? null;

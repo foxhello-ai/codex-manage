@@ -31,11 +31,22 @@ export type AppServerStatus = "idle" | "starting" | "ready" | "failed" | "exited
 export type CodexAppServerSnapshot = {
   status: AppServerStatus;
   pid: number | null;
+  transport?: "local" | "ssh";
+  target?: string | null;
   lastError: string | null;
   initialized: boolean;
+  lastConnectedAt?: string | null;
+  lastDisconnectedAt?: string | null;
+  lastSuccessfulRequestAt?: string | null;
+  lastRequestLatencyMs?: number | null;
+  lastRequestMethod?: string | null;
+  requestCount?: number;
+  failedRequestCount?: number;
 };
 
 type PendingRequest = {
+  method: string;
+  startedAt: number;
   resolve: (value: unknown) => void;
   reject: (reason: Error) => void;
   timeout: NodeJS.Timeout;
@@ -43,6 +54,10 @@ type PendingRequest = {
 
 export type CodexAppServerClientOptions = {
   codexCliPath: string;
+  transport?: "local" | "ssh";
+  sshAlias?: string;
+  sshPath?: string;
+  remoteCodexCliPath?: string;
   spawnProcess?: typeof spawn;
   requestTimeoutMs?: number;
   platform?: NodeJS.Platform;
@@ -52,6 +67,10 @@ export type CodexAppServerClientOptions = {
 
 export class CodexAppServerClient extends EventEmitter {
   private readonly codexCliPath: string;
+  private readonly transport: "local" | "ssh";
+  private readonly sshAlias: string | null;
+  private readonly sshPath: string;
+  private readonly remoteCodexCliPath: string;
   private readonly spawnProcess: typeof spawn;
   private readonly requestTimeoutMs: number;
   private readonly platform: NodeJS.Platform;
@@ -64,10 +83,24 @@ export class CodexAppServerClient extends EventEmitter {
   private status: AppServerStatus = "idle";
   private lastError: string | null = null;
   private initialized = false;
+  private lastConnectedAt: string | null = null;
+  private lastDisconnectedAt: string | null = null;
+  private lastSuccessfulRequestAt: string | null = null;
+  private lastRequestLatencyMs: number | null = null;
+  private lastRequestMethod: string | null = null;
+  private requestCount = 0;
+  private failedRequestCount = 0;
 
   constructor(options: CodexAppServerClientOptions) {
     super();
     this.codexCliPath = options.codexCliPath;
+    this.transport = options.transport ?? "local";
+    this.sshAlias = options.sshAlias?.trim() || null;
+    this.sshPath = options.sshPath?.trim() || "ssh";
+    this.remoteCodexCliPath = options.remoteCodexCliPath?.trim() || "codex";
+    if (this.transport === "ssh" && !this.sshAlias) {
+      throw new Error("SSH app-server transport requires sshAlias");
+    }
     this.spawnProcess = options.spawnProcess ?? spawn;
     this.requestTimeoutMs = options.requestTimeoutMs ?? 60000;
     this.platform = options.platform ?? process.platform;
@@ -79,8 +112,17 @@ export class CodexAppServerClient extends EventEmitter {
     return {
       status: this.status,
       pid: this.process?.pid ?? null,
+      transport: this.transport,
+      target: this.transport === "ssh" ? this.sshAlias : null,
       lastError: this.lastError,
-      initialized: this.initialized
+      initialized: this.initialized,
+      lastConnectedAt: this.lastConnectedAt,
+      lastDisconnectedAt: this.lastDisconnectedAt,
+      lastSuccessfulRequestAt: this.lastSuccessfulRequestAt,
+      lastRequestLatencyMs: this.lastRequestLatencyMs,
+      lastRequestMethod: this.lastRequestMethod,
+      requestCount: this.requestCount,
+      failedRequestCount: this.failedRequestCount
     };
   }
 
@@ -93,13 +135,17 @@ export class CodexAppServerClient extends EventEmitter {
 
     let child: ChildProcessWithoutNullStreams;
     try {
-      const args = ["app-server"];
-      if (this.threadUnloadDelaySecs !== undefined) args.push("-c", `thread_unload_delay_secs=${this.threadUnloadDelaySecs}`);
-      child = this.spawnProcess(this.codexCliPath, args, {
+      const remoteArgs = [this.remoteCodexCliPath, "app-server"];
+      if (this.threadUnloadDelaySecs !== undefined) remoteArgs.push("-c", `thread_unload_delay_secs=${this.threadUnloadDelaySecs}`);
+      const command = this.transport === "ssh" ? this.sshPath : this.codexCliPath;
+      const args = this.transport === "ssh"
+        ? ["-T", "-o", "BatchMode=yes", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3", this.sshAlias!, ...remoteArgs]
+        : remoteArgs.slice(1);
+      child = this.spawnProcess(command, args, {
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
-        shell: this.platform === "win32" && this.codexCliPath.toLowerCase().endsWith(".cmd"),
-        env: this.injectCodexDirectoryIntoPath()
+        shell: this.transport === "local" && this.platform === "win32" && this.codexCliPath.toLowerCase().endsWith(".cmd"),
+        env: this.transport === "local" ? this.injectCodexDirectoryIntoPath() : this.env
       });
       this.process = child;
     } catch (error) {
@@ -121,7 +167,8 @@ export class CodexAppServerClient extends EventEmitter {
       if (this.process !== child) return;
       this.status = this.status === "failed" ? "failed" : "exited";
       this.initialized = false;
-      this.lastError = code === 0 || code === null ? null : `app-server exited with code ${code}`;
+      this.lastDisconnectedAt = new Date().toISOString();
+      this.lastError = code === 0 || code === null ? "app-server exited unexpectedly" : `app-server exited with code ${code}`;
       this.rejectAll(new Error(this.lastError ?? `app-server exited: ${signal ?? "unknown"}`));
       this.emit("exit", { code, signal });
     });
@@ -136,6 +183,7 @@ export class CodexAppServerClient extends EventEmitter {
     await this.initialize();
     this.status = "ready";
     this.initialized = true;
+    this.lastConnectedAt = new Date().toISOString();
   }
 
   async stop(): Promise<void> {
@@ -174,19 +222,25 @@ export class CodexAppServerClient extends EventEmitter {
 
   request<T = unknown>(method: string, params?: unknown): Promise<T> {
     if (!this.process || !this.process.stdin.writable) {
+      this.failedRequestCount += 1;
       return Promise.reject(new Error("codex app-server is not running"));
     }
 
     const id = this.nextRequestId++;
+    const startedAt = Date.now();
+    this.requestCount += 1;
     const message: JsonRpcRequest = { id, method, params };
 
     return new Promise<T>((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.pending.delete(id);
+        this.failedRequestCount += 1;
         reject(new Error(`codex app-server request timed out: ${method}`));
       }, this.requestTimeoutMs);
 
       this.pending.set(id, {
+        method,
+        startedAt,
         resolve: (value) => resolve(value as T),
         reject,
         timeout
@@ -199,6 +253,7 @@ export class CodexAppServerClient extends EventEmitter {
           clearTimeout(pending.timeout);
           this.pending.delete(id);
         }
+        this.failedRequestCount += 1;
         reject(error);
       });
     });
@@ -264,10 +319,14 @@ export class CodexAppServerClient extends EventEmitter {
     clearTimeout(pending.timeout);
 
     if (response.error) {
+      this.failedRequestCount += 1;
       pending.reject(new Error(response.error.message));
       return;
     }
 
+    this.lastSuccessfulRequestAt = new Date().toISOString();
+    this.lastRequestLatencyMs = Math.max(0, Date.now() - pending.startedAt);
+    this.lastRequestMethod = pending.method;
     pending.resolve(response.result);
   }
 

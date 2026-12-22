@@ -1,4 +1,4 @@
-import type { ApiErrorBody, ApprovalDecision, ApprovalResponse, Collaborator, CollaboratorsResponse, CreateCollaboratorResponse, CreateSessionResponse, CreateTaskResponse, CreateTaskSessionResponse, HealthStatus, InputResponse, LoginAccountsResponse, ModelCatalogResponse, ModelSelectionResponse, PublicConfig, RuntimeReloadResponse, RuntimeResponse, SessionBranchMode, SessionBranchResponse, SessionCommandsResponse, SessionDetailResponse, SessionHistoryContinuationResponse, SessionMetadataResponse, SessionPermissionMode, SessionsResponse, TaskDetailResponse, TasksResponse, UpdateModelSelectionInput, UserSession } from "./models";
+import type { ApiErrorBody, ApprovalDecision, ApprovalResponse, Collaborator, CollaboratorsResponse, CreateCollaboratorResponse, CreateSessionResponse, CreateTaskResponse, CreateTaskSessionResponse, HealthStatus, HostSummary, InputResponse, LoginAccountsResponse, ModelCatalogResponse, ModelSelectionResponse, PublicConfig, RuntimeReloadResponse, RuntimeResponse, SessionBranchMode, SessionBranchResponse, SessionCommandsResponse, SessionDetailResponse, SessionHistoryContinuationResponse, SessionMetadataResponse, SessionPermissionMode, SessionsResponse, TaskDetailResponse, TasksResponse, UpdateModelSelectionInput, UserSession } from "./models";
 
 export class ApiRequestError extends Error {
   constructor(
@@ -83,45 +83,75 @@ export function logout(): Promise<UserSession> {
   });
 }
 
-export function getSessions(search?: string, options: { paginated?: boolean; limit?: number; cursor?: string; signal?: AbortSignal } = {}): Promise<SessionsResponse> {
+
+export type HostsResponse = { hosts: HostSummary[]; defaultHostId: string };
+
+export function getHosts(): Promise<HostsResponse> {
+  return apiRequest<HostsResponse>("/api/hosts");
+}
+
+export function getHostHealth(hostId: string): Promise<HealthStatus> {
+  return apiRequest<HealthStatus>(`/api/hosts/${encodeURIComponent(hostId)}/health`);
+}
+
+export function reconnectHost(hostId: string): Promise<{ runtime: RuntimeResponse["runtime"] }> {
+  return apiRequest<{ runtime: RuntimeResponse["runtime"] }>(`/api/hosts/${encodeURIComponent(hostId)}/runtime/reconnect`, {
+    method: "POST",
+    body: JSON.stringify({})
+  });
+}
+
+function sessionApiPath(hostId: string | undefined, suffix: string): string {
+  return hostId ? `/api/hosts/${encodeURIComponent(hostId)}/sessions${suffix}` : `/api/sessions${suffix}`;
+}
+
+function taskApiPath(hostId: string | undefined, suffix: string): string {
+  return hostId ? `/api/hosts/${encodeURIComponent(hostId)}/tasks${suffix}` : `/api/tasks${suffix}`;
+}
+
+export function getSessions(search?: string, options: { paginated?: boolean; limit?: number; cursor?: string; signal?: AbortSignal; hostId?: string } = {}): Promise<SessionsResponse> {
   const params = new URLSearchParams();
   if (search?.trim()) params.set("search", search.trim());
   params.set("compact", "true");
   if (options.paginated) params.set("paginated", "true");
   if (options.limit) params.set("limit", String(options.limit));
   if (options.cursor) params.set("cursor", options.cursor);
-  return apiRequest<SessionsResponse>(`/api/sessions?${params.toString()}`, { signal: options.signal });
+  return apiRequest<SessionsResponse>(`${options.hostId ? `/api/hosts/${encodeURIComponent(options.hostId)}/sessions` : "/api/sessions"}?${params.toString()}`, { signal: options.signal });
 }
 
-export function createSession(cwd: string): Promise<CreateSessionResponse> {
-  return apiRequest<CreateSessionResponse>("/api/sessions", {
+export function createSession(cwd: string, hostId?: string): Promise<CreateSessionResponse> {
+  return apiRequest<CreateSessionResponse>(hostId ? `/api/hosts/${encodeURIComponent(hostId)}/sessions` : "/api/sessions", {
     method: "POST",
     body: JSON.stringify({ cwd })
   });
 }
 
-export function getTasks(): Promise<TasksResponse> {
-  return apiRequest<TasksResponse>("/api/tasks");
+export function getTasks(hostId?: string): Promise<TasksResponse> {
+  return apiRequest<TasksResponse>(taskApiPath(hostId, ""));
 }
 
-export function createTask(name: string): Promise<CreateTaskResponse> {
-  return apiRequest<CreateTaskResponse>("/api/tasks", { method: "POST", body: JSON.stringify({ name }) });
+export function createTask(name: string, hostId?: string): Promise<CreateTaskResponse> {
+  return apiRequest<CreateTaskResponse>(taskApiPath(hostId, ""), { method: "POST", body: JSON.stringify({ name }) });
 }
 
-export function getTask(taskId: string): Promise<TaskDetailResponse> {
-  return apiRequest<TaskDetailResponse>(`/api/tasks/${encodeURIComponent(taskId)}`);
+export function getTask(taskId: string, hostId?: string): Promise<TaskDetailResponse> {
+  return apiRequest<TaskDetailResponse>(taskApiPath(hostId, `/${encodeURIComponent(taskId)}`));
 }
 
-export function updateTask(taskId: string, input: { name?: string; pinned?: boolean }): Promise<TaskDetailResponse> {
-  return apiRequest<TaskDetailResponse>(`/api/tasks/${encodeURIComponent(taskId)}`, { method: "PATCH", body: JSON.stringify(input) });
+export function updateTask(taskId: string, input: { name?: string; pinned?: boolean }, hostId?: string): Promise<TaskDetailResponse> {
+  return apiRequest<TaskDetailResponse>(taskApiPath(hostId, `/${encodeURIComponent(taskId)}`), { method: "PATCH", body: JSON.stringify(input) });
 }
 
-export function attachSessionToTask(taskId: string, sessionId: string): Promise<TaskDetailResponse> {
-  return apiRequest<TaskDetailResponse>(`/api/tasks/${encodeURIComponent(taskId)}/sessions/${encodeURIComponent(sessionId)}`, { method: "POST", body: JSON.stringify({}) });
+export function attachSessionToTask(taskId: string, sessionId: string, hostId?: string): Promise<TaskDetailResponse> {
+  return apiRequest<TaskDetailResponse>(taskApiPath(hostId, `/${encodeURIComponent(taskId)}/sessions/${encodeURIComponent(sessionId)}`), { method: "POST", body: JSON.stringify({}) });
 }
 
-export function createTaskSession(taskId: string, cwd: string): Promise<CreateTaskSessionResponse> {
-  return apiRequest<CreateTaskSessionResponse>(`/api/tasks/${encodeURIComponent(taskId)}/sessions`, { method: "POST", body: JSON.stringify({ cwd }) });
+export function createTaskSession(taskId: string, cwd: string, hostId?: string): Promise<CreateTaskSessionResponse> {
+  return apiRequest<CreateTaskSessionResponse>(taskApiPath(hostId, `/${encodeURIComponent(taskId)}/sessions`), { method: "POST", body: JSON.stringify({ cwd }) });
+}
+
+export function recoverTask(taskId: string, hostId?: string): Promise<TaskDetailResponse & { runtime: RuntimeResponse["runtime"] }> {
+  return apiRequest<TaskDetailResponse & { runtime: RuntimeResponse["runtime"] }>(taskApiPath(hostId, `/${encodeURIComponent(taskId)}/recover`), { method: "POST", body: JSON.stringify({}) });
 }
 
 export function getCollaborators(): Promise<CollaboratorsResponse> {
@@ -149,8 +179,9 @@ export function updateCollaboratorGrants(userId: string, sessionIds: string[]): 
   });
 }
 
-export function getModels(forceRefresh = false): Promise<ModelCatalogResponse> {
-  return apiRequest<ModelCatalogResponse>(`/api/models${forceRefresh ? "?refresh=true" : ""}`);
+export function getModels(forceRefresh = false, hostId?: string): Promise<ModelCatalogResponse> {
+  const path = hostId ? `/api/hosts/${encodeURIComponent(hostId)}/models` : "/api/models";
+  return apiRequest<ModelCatalogResponse>(`${path}${!hostId && forceRefresh ? "?refresh=true" : ""}`);
 }
 
 export function reloadRuntime(): Promise<RuntimeReloadResponse> {
@@ -160,7 +191,7 @@ export function reloadRuntime(): Promise<RuntimeReloadResponse> {
   });
 }
 
-export function getSessionDetail(sessionId: string, includeTurns = true, history?: { turnLimit: number; turnCursor?: string; historyVersion?: string }): Promise<SessionDetailResponse> {
+export function getSessionDetail(sessionId: string, includeTurns = true, history?: { turnLimit: number; turnCursor?: string; historyVersion?: string }, hostId?: string): Promise<SessionDetailResponse> {
   const params = new URLSearchParams();
   if (!includeTurns) params.set("turns", "false");
   if (includeTurns && history) {
@@ -169,40 +200,40 @@ export function getSessionDetail(sessionId: string, includeTurns = true, history
     if (history.historyVersion) params.set("historyVersion", history.historyVersion);
   }
   const query = params.size ? `?${params}` : "";
-  return apiRequest<SessionDetailResponse>(`/api/sessions/${encodeURIComponent(sessionId)}${query}`);
+  return apiRequest<SessionDetailResponse>(`${sessionApiPath(hostId, `/${encodeURIComponent(sessionId)}`)}${query}`);
 }
 
-export function getSessionCommands(sessionId: string): Promise<SessionCommandsResponse> {
-  return apiRequest<SessionCommandsResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/commands`);
+export function getSessionCommands(sessionId: string, hostId?: string): Promise<SessionCommandsResponse> {
+  return apiRequest<SessionCommandsResponse>(`${sessionApiPath(hostId, `/${encodeURIComponent(sessionId)}/commands`)}`);
 }
 
-export function updateSessionMetadata(sessionId: string, remarkTitle: string | null): Promise<SessionMetadataResponse> {
-  return apiRequest<SessionMetadataResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/metadata`, {
+export function updateSessionMetadata(sessionId: string, remarkTitle: string | null, hostId?: string): Promise<SessionMetadataResponse> {
+  return apiRequest<SessionMetadataResponse>(`${sessionApiPath(hostId, `/${encodeURIComponent(sessionId)}/metadata`)}`, {
     method: "PATCH",
     body: JSON.stringify({ remarkTitle })
   });
 }
 
-export function updateSessionModel(sessionId: string, input: UpdateModelSelectionInput): Promise<ModelSelectionResponse> {
-  return apiRequest<ModelSelectionResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/model`, {
+export function updateSessionModel(sessionId: string, input: UpdateModelSelectionInput, hostId?: string): Promise<ModelSelectionResponse> {
+  return apiRequest<ModelSelectionResponse>(`${sessionApiPath(hostId, `/${encodeURIComponent(sessionId)}/model`)}`, {
     method: "PATCH",
     body: JSON.stringify(input)
   });
 }
 
-export function getSessionRuntime(sessionId: string): Promise<RuntimeResponse> {
-  return apiRequest<RuntimeResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/runtime`);
+export function getSessionRuntime(sessionId: string, hostId?: string): Promise<RuntimeResponse> {
+  return apiRequest<RuntimeResponse>(`${sessionApiPath(hostId, `/${encodeURIComponent(sessionId)}/runtime`)}`);
 }
 
-export function resumeSession(sessionId: string, permissionMode?: SessionPermissionMode): Promise<RuntimeResponse> {
-  return apiRequest<RuntimeResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/resume`, {
+export function resumeSession(sessionId: string, permissionMode?: SessionPermissionMode, hostId?: string): Promise<RuntimeResponse> {
+  return apiRequest<RuntimeResponse>(`${sessionApiPath(hostId, `/${encodeURIComponent(sessionId)}/resume`)}`, {
     method: "POST",
     body: JSON.stringify(permissionMode ? { permissionMode } : {})
   });
 }
 
-export function sendSessionInput(sessionId: string, text: string, permissionMode?: SessionPermissionMode, clientRequestId?: string, attachmentPaths?: string[], useDesktopSettings = false): Promise<InputResponse> {
-  return apiRequest<InputResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/input`, {
+export function sendSessionInput(sessionId: string, text: string, permissionMode?: SessionPermissionMode, clientRequestId?: string, attachmentPaths?: string[], useDesktopSettings = false, hostId?: string): Promise<InputResponse> {
+  return apiRequest<InputResponse>(`${sessionApiPath(hostId, `/${encodeURIComponent(sessionId)}/input`)}`, {
     method: "POST",
     body: JSON.stringify({ text, ...(permissionMode ? { permissionMode } : {}), clientRequestId, attachmentPaths, useDesktopSettings })
   });
@@ -210,18 +241,18 @@ export function sendSessionInput(sessionId: string, text: string, permissionMode
 
 export type UploadedSessionAttachment = { name: string; mimeType: string; size: number; path: string };
 
-export async function uploadSessionAttachment(sessionId: string, cwd: string, file: File): Promise<{ attachment: UploadedSessionAttachment }> {
+export async function uploadSessionAttachment(sessionId: string, cwd: string, file: File, hostId?: string): Promise<{ attachment: UploadedSessionAttachment }> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return apiRequest<{ attachment: UploadedSessionAttachment }>(`/api/sessions/${encodeURIComponent(sessionId)}/attachments`, {
+  return apiRequest<{ attachment: UploadedSessionAttachment }>(sessionApiPath(hostId, `/${encodeURIComponent(sessionId)}/attachments`), {
     method: "POST",
     body: JSON.stringify({ cwd, name: file.name, mimeType: file.type || "application/octet-stream", size: file.size, data: btoa(binary) })
   });
 }
 
-export function branchSession(sessionId: string, mode: SessionBranchMode): Promise<SessionBranchResponse> {
-  return apiRequest<SessionBranchResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/branch`, {
+export function branchSession(sessionId: string, mode: SessionBranchMode, hostId?: string): Promise<SessionBranchResponse> {
+  return apiRequest<SessionBranchResponse>(`${sessionApiPath(hostId, `/${encodeURIComponent(sessionId)}/branch`)}`, {
     method: "POST",
     body: JSON.stringify({ mode })
   });
@@ -229,10 +260,11 @@ export function branchSession(sessionId: string, mode: SessionBranchMode): Promi
 
 export function continueSessionFromHistory(
   sourceSessionId: string,
-  input: { cwd: string; sourceTitle: string; text: string; permissionMode?: SessionPermissionMode }
+  input: { cwd: string; sourceTitle: string; text: string; permissionMode?: SessionPermissionMode },
+  hostId?: string
 ): Promise<SessionHistoryContinuationResponse> {
   return apiRequest<SessionHistoryContinuationResponse>(
-    `/api/sessions/${encodeURIComponent(sourceSessionId)}/continue-from-history`,
+    sessionApiPath(hostId, `/${encodeURIComponent(sourceSessionId)}/continue-from-history`),
     {
       method: "POST",
       body: JSON.stringify(input)
@@ -244,10 +276,11 @@ export function submitApproval(
   sessionId: string,
   approvalId: string,
   decision: ApprovalDecision,
-  answers?: Record<string, string[]>
+  answers?: Record<string, string[]>,
+  hostId?: string
 ): Promise<ApprovalResponse> {
   return apiRequest<ApprovalResponse>(
-    `/api/sessions/${encodeURIComponent(sessionId)}/approvals/${encodeURIComponent(approvalId)}`,
+    sessionApiPath(hostId, `/${encodeURIComponent(sessionId)}/approvals/${encodeURIComponent(approvalId)}`),
     {
       method: "POST",
       body: JSON.stringify({ decision, answers })
@@ -255,11 +288,10 @@ export function submitApproval(
   );
 }
 
-export function getSessionWebSocketUrl(sessionId: string, afterSeq?: number): string {
+export function getSessionWebSocketUrl(sessionId: string, afterSeq?: number, hostId?: string): string {
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   const params = new URLSearchParams();
   if (afterSeq && afterSeq > 0) params.set("afterSeq", String(afterSeq));
-  return `${protocol}//${window.location.host}/api/sessions/${encodeURIComponent(sessionId)}/ws${
-    params.size ? `?${params.toString()}` : ""
-  }`;
+  const path = sessionApiPath(hostId, `/${encodeURIComponent(sessionId)}/ws`);
+  return `${protocol}//${window.location.host}${path}${params.size ? `?${params.toString()}` : ""}`;
 }

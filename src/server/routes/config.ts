@@ -4,11 +4,14 @@ import type { RuntimeSnapshot } from "../services/AppRuntime";
 import { isOwner } from "../auth/session";
 import { sendError } from "../httpErrors";
 import { readAppVersion } from "../appVersion";
+import type { HostRuntimeRegistry } from "../services/HostRuntimeRegistry";
 
 export function registerConfigRoutes(
   app: FastifyInstance,
   config: AppConfig,
-  getRuntimeSnapshot?: () => RuntimeSnapshot
+  getRuntimeSnapshot?: () => RuntimeSnapshot,
+  hostRegistry?: HostRuntimeRegistry,
+  pushPublicKey?: string
 ) {
   // Capture this process's version once, even if an upgrade later replaces files on disk.
   const appVersion = readAppVersion();
@@ -17,6 +20,8 @@ export function registerConfigRoutes(
     const runtime = getRuntimeSnapshot?.();
     return {
       appVersion,
+      activityEnabled: Boolean(hostRegistry),
+      pushPublicKey,
       host: config.host,
       port: config.port,
       codexCliPath: config.codexCliPath,
@@ -25,7 +30,9 @@ export function registerConfigRoutes(
       codexCliVersion: runtime?.codexCliVersion ?? null,
       codexVersionError: runtime?.codexVersionError ?? null,
       appServer: runtime?.appServer ?? null,
-      runtimeReload: runtime?.runtimeReload ?? null
+      runtimeReload: runtime?.runtimeReload ?? null,
+      hosts: hostRegistry?.snapshots() ?? [],
+      defaultHostId: hostRegistry?.getDefault().host.id ?? null
     };
   });
 

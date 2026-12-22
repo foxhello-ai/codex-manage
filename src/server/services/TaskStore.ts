@@ -1,13 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { SessionSummary, TaskDetail, TaskSummary } from "../../shared/models";
+import type { SessionSummary, TaskDetail, TaskStatus, TaskSummary } from "../../shared/models";
 
 type StoredTask = {
   id: string;
   name: string;
   pinned: boolean;
   sessionIds: string[];
+  status?: TaskStatus;
+  activeSessionId?: string | null;
+  lastError?: string | null;
+  lastRunAt?: string | null;
+  completedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -43,7 +48,11 @@ export class TaskStore {
     return this.enqueue(async () => {
       const data = await this.read();
       const now = new Date().toISOString();
-      const task: StoredTask = { id: randomUUID(), name: trimmed, pinned: false, sessionIds: [], createdAt: now, updatedAt: now };
+      const task: StoredTask = {
+        id: randomUUID(), name: trimmed, pinned: false, sessionIds: [], status: "idle",
+        activeSessionId: null, lastError: null, lastRunAt: null, completedAt: null,
+        createdAt: now, updatedAt: now
+      };
       await this.write({ ...data, tasks: { ...(data.tasks ?? {}), [task.id]: task } });
       return task;
     });
@@ -72,6 +81,28 @@ export class TaskStore {
       const current = data.tasks?.[taskId];
       if (!current) throw new Error("Task not found");
       const next = current.sessionIds.includes(sessionId) ? current : { ...current, sessionIds: [...current.sessionIds, sessionId], updatedAt: new Date().toISOString() };
+      await this.write({ ...data, tasks: { ...(data.tasks ?? {}), [taskId]: next } });
+      return next;
+    });
+  }
+
+  async recordRun(taskId: string, sessionId: string, status: TaskStatus, error: string | null = null): Promise<StoredTask> {
+    return this.enqueue(async () => {
+      const data = await this.read();
+      const current = data.tasks?.[taskId];
+      if (!current) throw new Error("Task not found");
+      const now = new Date().toISOString();
+      const completed = status === "completed" || status === "failed";
+      const next: StoredTask = {
+        ...current,
+        status,
+        activeSessionId: completed ? null : sessionId,
+        lastError: error,
+        lastRunAt: now,
+        completedAt: completed ? now : null,
+        sessionIds: sessionId && current.sessionIds.includes(sessionId) ? current.sessionIds : sessionId ? [...current.sessionIds, sessionId] : current.sessionIds,
+        updatedAt: now
+      };
       await this.write({ ...data, tasks: { ...(data.tasks ?? {}), [taskId]: next } });
       return next;
     });
@@ -115,6 +146,9 @@ function summarizeTask(task: StoredTask, sessions: SessionSummary[]): TaskSummar
   const sessionMap = new Map(sessions.map((session) => [session.id, session]));
   const taskSessions = task.sessionIds.map((id) => sessionMap.get(id)).filter((session): session is SessionSummary => Boolean(session));
   const recent = [...taskSessions].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0] ?? null;
+  const derivedStatus = recent ? sessionStatusToTaskStatus(recent.status) : (task.status ?? "idle");
+  const status = recent && ["running", "starting", "waiting_input", "waiting_user", "waiting_approval", "history", "failed", "exited"].includes(recent.status)
+    ? derivedStatus : (task.status ?? "idle");
   return {
     id: task.id,
     name: task.name,
@@ -123,6 +157,18 @@ function summarizeTask(task: StoredTask, sessions: SessionSummary[]): TaskSummar
     sessionCount: task.sessionIds.length,
     recentSessionId: recent?.id ?? null,
     recentSessionTitle: recent?.title ?? null,
+    status,
+    activeSessionId: status === "running" || status === "starting" || status === "waiting_approval" || status === "waiting_user"
+      ? task.activeSessionId ?? recent?.id ?? null : null,
+    lastError: task.lastError ?? null,
+    lastRunAt: task.lastRunAt ?? null,
+    completedAt: task.completedAt ?? (status === "completed" ? recent?.updatedAt ?? null : null),
     updatedAt: task.updatedAt
   };
+}
+
+function sessionStatusToTaskStatus(status: SessionSummary["status"]): TaskStatus {
+  if (status === "history") return "completed";
+  if (status === "exited" || status === "failed") return "failed";
+  return status;
 }

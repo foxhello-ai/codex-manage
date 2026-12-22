@@ -9,57 +9,52 @@ import { registerConfigRoutes } from "./routes/config";
 import { registerModelRoutes } from "./routes/models";
 import { registerRuntimeRoutes } from "./routes/runtime";
 import { registerSessionRoutes } from "./routes/sessions";
+import { registerHostRoutes } from "./routes/hosts";
 import { registerCollaborationRoutes } from "./routes/collaboration";
-import { AppRuntime } from "./services/AppRuntime";
 import { CodexConfigWatcher, type CodexConfigChange } from "./services/CodexConfigWatcher";
-import { SessionService } from "./services/SessionService";
-import { SessionMetadataStore } from "./services/SessionMetadataStore";
-import { JsonlSessionParser } from "./services/JsonlSessionParser";
-import { ModelCatalogService } from "./services/ModelCatalogService";
-import { SessionModelService } from "./services/SessionModelService";
 import { registerStaticClient } from "./staticClient";
 import { CollaborationStore } from "./services/CollaborationStore";
 import { dirname } from "node:path";
 import { DesktopQuestionService } from "./services/DesktopQuestionService";
-import { TaskStore } from "./services/TaskStore";
+import { readFileSync } from "node:fs";
+import { registerActivityRoutes } from "./routes/activity";
+import { ActivityCenter } from "./services/ActivityCenter";
+import { PushDelivery } from "./services/PushDelivery";
+import { registerSecureAccess } from "./secureAccess";
+import { HostRuntimeRegistry } from "./services/HostRuntimeRegistry";
 
 const config = loadConfig();
 
+const access = config.secureAccess;
 const app = Fastify({
+  ...(access?.cert && access.key ? { https: { cert: readFileSync(access.cert), key: readFileSync(access.key) } } : {}),
   logger: true,
   bodyLimit: 30 * 1024 * 1024
 });
-const runtime = new AppRuntime(config);
-const metadataStore = new SessionMetadataStore(config.metadataFile);
+if (access) registerSecureAccess(app, access.origin, !access.cert);
+const desktopQuestions = new DesktopQuestionService(process.env.CODEX_HOME ?? dirname(config.sessionsDir), `${config.metadataFile}.desktop-questions.json`);
+app.addHook("onClose", async () => desktopQuestions.dispose());
+const hostRegistry = new HostRuntimeRegistry(config, desktopQuestions);
+const push = process.env.CODEX_WEB_PUSH_SUBJECT
+  ? new PushDelivery(`${config.metadataFile}.push.json`, process.env.CODEX_WEB_PUSH_SUBJECT) : undefined;
+const center = new ActivityCenter(hostRegistry, notice => {
+  void push?.deliver(notice).catch(() => app.log.warn("Push delivery unavailable"));
+});
+const defaultContext = hostRegistry.getDefault();
+const runtime = defaultContext.runtime;
 const collaborationStore = new CollaborationStore(
   config.collaborationFile ?? ".codex-manage/collaboration.json",
   { displayName: config.ownerName, localEmail: config.ownerEmail }
 );
-const desktopQuestions = new DesktopQuestionService(process.env.CODEX_HOME ?? dirname(config.sessionsDir), `${config.metadataFile}.desktop-questions.json`);
-app.addHook("onClose", async () => desktopQuestions.dispose());
-const taskStore = new TaskStore(`${config.metadataFile}.tasks.json`);
-const modelCatalog = new ModelCatalogService(runtime.appServer);
+const taskStore = defaultContext.taskStore;
+const modelCatalog = defaultContext.modelCatalog;
 let runtimeReloadRetryAttempt = 0;
 let runtimeReloadRetryTimer: ReturnType<typeof setTimeout> | null = null;
 const codexConfigWatcher = new CodexConfigWatcher({
   onChange: (change) => handleCodexConfigChange(change)
 });
-const jsonlSessionParser = new JsonlSessionParser(config.sessionsDir);
-const sessionService = new SessionService(
-  runtime.appServer,
-  metadataStore,
-  jsonlSessionParser,
-  modelCatalog,
-  runtime.runtimeManager,
-  desktopQuestions
-);
-const sessionModelService = new SessionModelService(
-  modelCatalog,
-  metadataStore,
-  jsonlSessionParser,
-  runtime.runtimeManager
-);
-
+const jsonlSessionParser = defaultContext.jsonlSessionParser;
+const { sessionService, sessionModelService } = defaultContext;
 
 await app.register(cookie, {
   secret: config.sessionSecret
@@ -70,10 +65,12 @@ await app.register(compress, { threshold: 1024, encodings: ["gzip", "deflate"] }
 registerAuthHook(app, collaborationStore);
 registerAuthRoutes(app, config, collaborationStore);
 registerCollaborationRoutes(app, collaborationStore);
-registerConfigRoutes(app, config, () => runtime.getSnapshot());
+registerConfigRoutes(app, config, () => runtime.getSnapshot(), hostRegistry, push?.publicKey);
+registerActivityRoutes(app, center, push);
 registerModelRoutes(app, modelCatalog);
 registerRuntimeRoutes(app, runtime, modelCatalog);
 registerSessionRoutes(app, sessionService, jsonlSessionParser, runtime.runtimeManager, sessionModelService, collaborationStore, taskStore, desktopQuestions);
+registerHostRoutes(app, hostRegistry, collaborationStore);
 
 if (process.env.NODE_ENV === "production") {
   await registerStaticClient(app, config.clientDir);
@@ -82,11 +79,12 @@ if (process.env.NODE_ENV === "production") {
 app.addHook("onClose", async () => {
   codexConfigWatcher.stop();
   if (runtimeReloadRetryTimer) clearTimeout(runtimeReloadRetryTimer);
-  await runtime.stop();
+  center.dispose();
+  await hostRegistry.stopAll();
 });
 
 try {
-  await runtime.start();
+  await hostRegistry.startAll();
   codexConfigWatcher.start();
 
   await app.listen({
@@ -100,7 +98,8 @@ try {
   app.log.error(error);
   codexConfigWatcher.stop();
   if (runtimeReloadRetryTimer) clearTimeout(runtimeReloadRetryTimer);
-  await runtime.stop().catch(() => undefined);
+  center.dispose();
+  await hostRegistry.stopAll();
   await app.close().catch(() => undefined);
   process.exit(1);
 }

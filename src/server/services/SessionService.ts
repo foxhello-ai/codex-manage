@@ -100,6 +100,10 @@ const DEFAULT_SESSION_SCAN_LIMIT = 1000;
 const SESSION_PAGE_SIZE = 100;
 
 export class SessionService {
+  private readonly titles = new Map<string, string>();
+
+  cachedTitle(threadId: string) { return this.titles.get(threadId); }
+
   private readonly listRequests = new Map<string, Promise<ThreadListResponse>>();
   private readonly listCache = new Map<string, { expiresAt: number; threads: unknown[] }>();
   private readonly scanRequests = new Map<string, Promise<unknown[]>>();
@@ -262,11 +266,13 @@ export class SessionService {
       liveTurns = unchanged ? [] : desktopPage.turns;
       historyPage = { nextCursor: desktopPage.nextCursor, version: desktopPage.version, unchanged };
     } else if (includeTurns && params.turnLimit) {
-      const signature = typeof thread.path === "string" ? await stat(thread.path).catch(() => null) : null;
-      // Only a durable file signature can prove that history is unchanged.
-      // Paginated turns live in a separate store: the rollout header's mtime
-      // alone cannot prove that their contents have not changed.
-      const version = signature && thread.historyMode !== "paginated" ? `${signature.size}:${signature.mtimeMs}` : null;
+      const isRemote = this.appServer.getSnapshot().transport === "ssh";
+      const signature = !isRemote && typeof thread.path === "string" ? await stat(thread.path).catch(() => null) : null;
+      // Local rollout files have a durable size/mtime signature. Remote hosts
+      // cannot be read by the management process, so use app-server metadata
+      // as the cache version and fetch turns through RPC only when it changes.
+      const remoteVersion = isRemote ? remoteHistoryVersion(thread) : null;
+      const version = remoteVersion ?? (signature && thread.historyMode !== "paginated" ? `${signature.size}:${signature.mtimeMs}` : null);
       const unchanged = Boolean(!params.turnCursor && version && params.historyVersion === version);
       if (unchanged) {
         thread.turns = [];
@@ -407,6 +413,8 @@ export class SessionService {
     const updatedAt = readUnixSeconds(source.updatedAt);
     const defaultTitle = name ?? makeTitle(preview, id);
     const remarkTitle = metadata[id]?.remarkTitle ?? metadata[sessionId]?.remarkTitle ?? null;
+    this.titles.set(id, (remarkTitle ?? defaultTitle).slice(0, 120));
+    if (this.titles.size > 2000) this.titles.delete(this.titles.keys().next().value!);
 
     return {
       id,
@@ -505,6 +513,16 @@ function rewriteLocalAssetLinks(text: string, sessionId: string): string {
     const downloadUrl = `/api/sessions/${encodeURIComponent(sessionId)}/files?path=${encodeURIComponent(localPath)}`;
     return `${label}(${downloadUrl})`;
   });
+}
+
+function remoteHistoryVersion(thread: Record<string, unknown>): string | null {
+  const rawUpdatedAt = thread.updatedAt ?? thread.updated_at;
+  const updatedAt = typeof rawUpdatedAt === "number" ? readUnixSeconds(rawUpdatedAt) : readString(rawUpdatedAt);
+  const preview = readString(thread.preview) ?? readString(thread.name);
+  const previewToken = preview ? Array.from(preview).slice(0, 80).join("") : "";
+  const turns = Array.isArray(thread.turns) ? thread.turns.length : null;
+  if (!updatedAt && !previewToken && turns === null) return null;
+  return `remote:${updatedAt ?? ""}:${previewToken}:${turns ?? ""}`;
 }
 
 function readTextContent(value: unknown): string {

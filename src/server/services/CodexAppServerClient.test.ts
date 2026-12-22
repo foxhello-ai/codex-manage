@@ -114,6 +114,12 @@ describe("CodexAppServerClient", () => {
     fake.stdout.write(`${JSON.stringify({ id: 99, method: "item/commandExecution/requestApproval", params: { threadId: "t1" } })}\n`);
 
     expect(result).toEqual({ data: [] });
+    expect(client.getSnapshot()).toMatchObject({
+      lastSuccessfulRequestAt: expect.any(String),
+      lastRequestMethod: "thread/list",
+      requestCount: 2,
+      failedRequestCount: 0
+    });
     expect(notifications).toHaveLength(1);
     expect(notifications[0].method).toBe("turn/started");
     expect(serverRequests).toHaveLength(1);
@@ -158,4 +164,57 @@ describe("CodexAppServerClient", () => {
       "codex app-server request timed out: thread/resume"
     );
   });
+});
+
+it("starts a remote app-server through a non-interactive SSH stream", async () => {
+  const fake = createFakeProcess();
+  const spawnCalls: any[] = [];
+  readJsonLines(fake.stdin, (message) => {
+    if (message.method === "initialize") {
+      fake.stdout.write(`${JSON.stringify({ id: message.id, result: {} })}\n`);
+    }
+  });
+
+  const client = new CodexAppServerClient({
+    codexCliPath: "codex",
+    transport: "ssh",
+    sshAlias: "devbox",
+    sshPath: "/usr/bin/ssh",
+    remoteCodexCliPath: "/opt/codex/bin/codex",
+    threadUnloadDelaySecs: 1,
+    spawnProcess: ((command: string, args: string[], options: unknown) => {
+      spawnCalls.push({ command, args, options });
+      return fake;
+    }) as any
+  });
+
+  await client.start();
+
+  expect(spawnCalls[0].command).toBe("/usr/bin/ssh");
+  expect(spawnCalls[0].args).toEqual([
+    "-T",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ClearAllForwardings=yes",
+    "-o",
+    "ConnectTimeout=10",
+    "-o",
+    "ServerAliveInterval=30",
+    "-o",
+    "ServerAliveCountMax=3",
+    "devbox",
+    "/opt/codex/bin/codex",
+    "app-server",
+    "-c",
+    "thread_unload_delay_secs=1"
+  ]);
+  expect(client.getSnapshot()).toMatchObject({ transport: "ssh", target: "devbox", status: "ready" });
+  await client.stop();
+});
+
+it("rejects SSH transport without an alias", () => {
+  expect(() => new CodexAppServerClient({ codexCliPath: "codex", transport: "ssh" })).toThrow(
+    "SSH app-server transport requires sshAlias"
+  );
 });

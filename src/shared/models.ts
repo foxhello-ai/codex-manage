@@ -35,11 +35,45 @@ export type CreateCollaboratorResponse = {
   initialPassword: string;
 };
 
+export type HostTransport = "local" | "ssh";
+
+export type HostConnectionSnapshot = {
+  state: "idle" | "scheduled" | "reconnecting" | "ready" | "exhausted";
+  attempt: number;
+  maxAttempts: number;
+  nextRetryAt: string | null;
+  lastAttemptAt: string | null;
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+  lastError: string | null;
+};
+
+export type HostSummary = {
+  id: string;
+  name: string;
+  transport: HostTransport;
+  sshAlias: string | null;
+  codexCliPath: string;
+  codexCliVersion: string | null;
+  codexVersionError: string | null;
+  appServer: AppServerSnapshot;
+  connection?: HostConnectionSnapshot;
+};
+
 export type AppServerSnapshot = {
   status: "idle" | "starting" | "ready" | "failed" | "exited";
   pid: number | null;
+  transport?: HostTransport;
+  target?: string | null;
   lastError: string | null;
   initialized: boolean;
+  lastConnectedAt?: string | null;
+  lastDisconnectedAt?: string | null;
+  lastSuccessfulRequestAt?: string | null;
+  lastRequestLatencyMs?: number | null;
+  lastRequestMethod?: string | null;
+  requestCount?: number;
+  failedRequestCount?: number;
 };
 
 export type RuntimeReloadSnapshot = {
@@ -51,6 +85,8 @@ export type RuntimeReloadSnapshot = {
 };
 
 export type PublicConfig = {
+  activityEnabled?: boolean;
+  pushPublicKey?: string;
   appVersion: string;
   host: string;
   port: number;
@@ -61,17 +97,22 @@ export type PublicConfig = {
   codexVersionError: string | null;
   appServer: AppServerSnapshot | null;
   runtimeReload: RuntimeReloadSnapshot | null;
+  hosts?: HostSummary[];
+  defaultHostId?: string;
 };
 
 export type HealthStatus = {
   ok: boolean;
   checkedAt: string;
+  latencyMs?: number | null;
+  error?: string | null;
   codexCli: {
     available: boolean;
     version: string | null;
     error: string | null;
   };
   appServer: AppServerSnapshot | null;
+  connection?: HostConnectionSnapshot | null;
 };
 
 export type RuntimeReloadResponse = {
@@ -100,6 +141,7 @@ export type SessionSummary = {
   status: SessionStatus;
   cliVersion: string | null;
   source: string | null;
+  hostId?: string;
 };
 
 export type SessionBranchMode = "compact_new_topic" | "full_fork";
@@ -129,6 +171,8 @@ export type SessionsResponse = {
   sessions: SessionSummary[];
 };
 
+export type TaskStatus = "idle" | "starting" | "running" | "waiting_input" | "waiting_user" | "waiting_approval" | "completed" | "failed";
+
 export type TaskSummary = {
   id: string;
   name: string;
@@ -137,6 +181,11 @@ export type TaskSummary = {
   sessionCount: number;
   recentSessionId: string | null;
   recentSessionTitle: string | null;
+  status: TaskStatus;
+  activeSessionId: string | null;
+  lastError: string | null;
+  lastRunAt: string | null;
+  completedAt: string | null;
   updatedAt: string;
 };
 
@@ -477,3 +526,20 @@ export type ApprovalResponse = {
   approval: ApprovalSummary;
   runtime: RuntimeSnapshot | null;
 };
+
+export type ActivityStatus = "starting" | "running" | "waiting_approval" | "waiting_user" | "completed" | "failed";
+export type BackgroundRun = {
+  hostId: string;
+  sessionId: string;
+  status: ActivityStatus;
+  title: string;
+  updatedAt: string;
+};
+export type ActivityNotice = {
+  id: string;
+  hostId: string;
+  sessionId?: string;
+  kind: "completed" | "approval" | "failed" | "disconnected";
+  createdAt: string;
+};
+export type ActivityFeed = { runs: BackgroundRun[]; notices: ActivityNotice[] };

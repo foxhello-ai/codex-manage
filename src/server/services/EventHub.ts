@@ -3,6 +3,13 @@ import type { WebSessionEvent } from "../../shared/models";
 type Subscriber = (event: WebSessionEvent) => void;
 
 export class EventHub {
+  private readonly observers = new Set<Subscriber>();
+
+  observe(subscriber: Subscriber): () => void {
+    this.observers.add(subscriber);
+    return () => this.observers.delete(subscriber);
+  }
+
   private readonly subscribers = new Map<string, Set<Subscriber>>();
   private readonly events = new Map<string, WebSessionEvent[]>();
   private readonly nextSeq = new Map<string, number>();
@@ -26,6 +33,7 @@ export class EventHub {
     if (cached.length > this.cacheLimit) cached.splice(0, cached.length - this.cacheLimit);
     this.events.set(threadId, cached);
 
+    for (const observer of this.observers) observer(event);
     for (const subscriber of this.subscribers.get(threadId) ?? []) {
       subscriber(event);
     }
