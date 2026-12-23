@@ -1,4 +1,4 @@
-import type { ApiErrorBody, ApprovalDecision, ApprovalResponse, Collaborator, CollaboratorsResponse, CreateCollaboratorResponse, CreateSessionResponse, CreateTaskResponse, CreateTaskSessionResponse, HealthStatus, HostSummary, InputResponse, LoginAccountsResponse, ModelCatalogResponse, ModelSelectionResponse, PublicConfig, RuntimeReloadResponse, RuntimeResponse, SessionBranchMode, SessionBranchResponse, SessionCommandsResponse, SessionDetailResponse, SessionHistoryContinuationResponse, SessionMetadataResponse, SessionPermissionMode, SessionsResponse, TaskDetailResponse, TasksResponse, UpdateModelSelectionInput, UserSession } from "./models";
+import type { ApiErrorBody, ApprovalDecision, ApprovalResponse, Collaborator, CollaboratorsResponse, CreateCollaboratorResponse, CreateSessionResponse, CreateTaskResponse, CreateTaskSessionResponse, HealthStatus, HostSummary, InputResponse, LoginAccountsResponse, ModelCatalogResponse, ModelProviderDiscoveryResponse, ModelProviderInput, ModelProviderSummary, ResponseParserConfig, ModelSelectionResponse, PublicConfig, RuntimeReloadResponse, RuntimeResponse, SessionBranchMode, SessionBranchResponse, SessionCommandsResponse, SessionDetailResponse, SessionHistoryContinuationResponse, SessionMetadataResponse, SessionPermissionMode, SessionsResponse, TaskDetailResponse, TasksResponse, UpdateModelSelectionInput, UserSession } from "./models";
 
 export class ApiRequestError extends Error {
   constructor(
@@ -90,6 +90,52 @@ export function getHosts(): Promise<HostsResponse> {
   return apiRequest<HostsResponse>("/api/hosts");
 }
 
+export type SshConfigResponse = { path: string; available: boolean; entries: import("./models").SshConfigEntry[] };
+
+export function getSshConfigEntries(): Promise<SshConfigResponse> {
+  return apiRequest<SshConfigResponse>("/api/hosts/ssh-config");
+}
+
+export type HostConnectionTestInput = {
+  sshAlias?: string;
+  sshHost?: string;
+  sshPort?: number;
+  sshUser?: string;
+  sshAuthMethod?: import("./models").SshAuthMethod;
+  sshPassword?: string;
+  sshPrivateKey?: string;
+  remoteCodexCliPath?: string;
+};
+export type HostConnectionTestResult = { ok: boolean; sshAlias: string | null; target?: string; remoteCodexCliPath: string; latencyMs: number; output: string | null; error: string | null };
+
+
+export function testHostConnection(input: HostConnectionTestInput): Promise<HostConnectionTestResult> {
+  return apiRequest<HostConnectionTestResult>("/api/hosts/test-ssh", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function testHost(hostId: string): Promise<HostConnectionTestResult> {
+  return apiRequest<HostConnectionTestResult>(`/api/hosts/${encodeURIComponent(hostId)}/test`, { method: "POST", body: JSON.stringify({}) });
+}
+
+export type CreateHostInput = {
+  name: string;
+  sshAlias?: string;
+  sshHost?: string;
+  sshPort?: number;
+  sshUser?: string;
+  sshAuthMethod?: import("./models").SshAuthMethod;
+  sshPassword?: string;
+  sshPrivateKey?: string;
+  remoteCodexCliPath?: string;
+};
+
+export function createHost(input: CreateHostInput): Promise<{ host: HostSummary }> {
+  return apiRequest<{ host: HostSummary }>("/api/hosts", {
+    method: "POST",
+    body: JSON.stringify(input)
+  });
+}
+
 export function getHostHealth(hostId: string): Promise<HealthStatus> {
   return apiRequest<HealthStatus>(`/api/hosts/${encodeURIComponent(hostId)}/health`);
 }
@@ -109,13 +155,14 @@ function taskApiPath(hostId: string | undefined, suffix: string): string {
   return hostId ? `/api/hosts/${encodeURIComponent(hostId)}/tasks${suffix}` : `/api/tasks${suffix}`;
 }
 
-export function getSessions(search?: string, options: { paginated?: boolean; limit?: number; cursor?: string; signal?: AbortSignal; hostId?: string } = {}): Promise<SessionsResponse> {
+export function getSessions(search?: string, options: { paginated?: boolean; limit?: number; cursor?: string; archive?: "all" | "active" | "archived"; signal?: AbortSignal; hostId?: string } = {}): Promise<SessionsResponse> {
   const params = new URLSearchParams();
   if (search?.trim()) params.set("search", search.trim());
   params.set("compact", "true");
   if (options.paginated) params.set("paginated", "true");
   if (options.limit) params.set("limit", String(options.limit));
   if (options.cursor) params.set("cursor", options.cursor);
+  if (options.archive) params.set("archive", options.archive);
   return apiRequest<SessionsResponse>(`${options.hostId ? `/api/hosts/${encodeURIComponent(options.hostId)}/sessions` : "/api/sessions"}?${params.toString()}`, { signal: options.signal });
 }
 
@@ -177,6 +224,46 @@ export function updateCollaboratorGrants(userId: string, sessionIds: string[]): 
     method: "PUT",
     body: JSON.stringify({ sessionIds })
   });
+}
+
+export function getResponseParsers(): Promise<{ parsers: ResponseParserConfig[] }> {
+  return apiRequest<{ parsers: ResponseParserConfig[] }>("/api/response-parsers");
+}
+
+export function saveResponseParser(input: Omit<ResponseParserConfig, "builtin" | "createdAt" | "updatedAt"> & { id?: string }): Promise<{ parser: ResponseParserConfig }> {
+  return apiRequest<{ parser: ResponseParserConfig }>("/api/response-parsers" + (input.id ? `/${encodeURIComponent(input.id)}` : ""), {
+    method: input.id ? "PATCH" : "POST",
+    body: JSON.stringify(input)
+  });
+}
+
+export function deleteResponseParser(parserId: string): Promise<{ deleted: boolean }> {
+  return apiRequest<{ deleted: boolean }>(`/api/response-parsers/${encodeURIComponent(parserId)}`, { method: "DELETE" });
+}
+
+export function getModelProviders(hostId?: string): Promise<{ providers: ModelProviderSummary[] }> {
+  const path = hostId ? `/api/hosts/${encodeURIComponent(hostId)}/model-providers` : "/api/model-providers";
+  return apiRequest<{ providers: ModelProviderSummary[] }>(path);
+}
+
+export function saveModelProvider(input: ModelProviderInput & { id?: string }, hostId?: string): Promise<{ provider: ModelProviderSummary; restartRequired?: boolean }> {
+  const path = hostId ? `/api/hosts/${encodeURIComponent(hostId)}/model-providers` : "/api/model-providers";
+  return apiRequest<{ provider: ModelProviderSummary }>(path, { method: input.id ? "PATCH" : "POST", body: JSON.stringify(input) });
+}
+
+export function deleteModelProvider(providerId: string, hostId?: string): Promise<{ deleted: boolean }> {
+  const path = hostId ? `/api/hosts/${encodeURIComponent(hostId)}/model-providers/${encodeURIComponent(providerId)}` : `/api/model-providers/${encodeURIComponent(providerId)}`;
+  return apiRequest<{ deleted: boolean }>(path, { method: "DELETE" });
+}
+
+export function testModelProvider(providerId: string, hostId?: string): Promise<{ ok: boolean; status: number | null; modelCount: number | null; error: string | null }> {
+  const path = hostId ? `/api/hosts/${encodeURIComponent(hostId)}/model-providers/${encodeURIComponent(providerId)}/test` : `/api/model-providers/${encodeURIComponent(providerId)}/test`;
+  return apiRequest(path, { method: "POST", body: JSON.stringify({}) });
+}
+
+export function discoverModelProvider(input: ModelProviderInput & { id?: string }, hostId?: string): Promise<ModelProviderDiscoveryResponse> {
+  const path = hostId ? `/api/hosts/${encodeURIComponent(hostId)}/model-providers/discover` : "/api/model-providers/discover";
+  return apiRequest<ModelProviderDiscoveryResponse>(path, { method: "POST", body: JSON.stringify(input) });
 }
 
 export function getModels(forceRefresh = false, hostId?: string): Promise<ModelCatalogResponse> {

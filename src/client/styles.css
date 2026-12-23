@@ -2548,6 +2548,13 @@ textarea::placeholder {
   gap: 10px;
 }
 .managementHeader h2 { margin: 0; font-size: 26px; font-weight: 600; }
+.managementHeaderActions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.managementHeaderActions .ghostButton { margin-left: 0; }
+.hostForm { display: grid; gap: 14px; }
+.formGridTwo { display: grid; grid-template-columns: minmax(90px, 0.35fr) minmax(0, 1fr); gap: 12px; }
+.hostForm textarea { resize: vertical; min-height: 110px; }
+.hostFormHint { margin: 0; color: var(--ui-secondary); font-size: 13px; line-height: 1.6; }
+.hostFormHint code { color: var(--ui-text); overflow-wrap: anywhere; }
 .managementHeader .ghostButton, .hostCardActions .ghostButton {
   flex: none;
   display: inline-flex;
@@ -2651,7 +2658,10 @@ textarea::placeholder {
   .hostManagementPage { gap: 14px; padding-top: 0; }
   .managementHeader { gap: 4px; }
   .managementHeader h2 { font-size: 21px; }
+  .managementHeaderActions { gap: 4px; }
   .managementHeader .ghostButton { padding: 0 10px; font-size: 13px; }
+  .managementHeaderActions .ghostButton { padding: 0 8px; }
+  .managementHeaderActions .ghostButton .uiIcon { display: none; }
   .connectionOverview { padding: 14px 0; }
   .connectionStat { font-size: 12px; }
   .connectionStat strong { font-size: 22px; }
@@ -2659,3 +2669,60 @@ textarea::placeholder {
   .hostCard { gap: 14px; padding: 15px; }
   .hostCardDetails { gap: 12px; padding-top: 12px; }
 }
+
+.sessionArchiveTabs { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--ui-border); border-radius: 10px; background: var(--ui-surface); }
+.sessionArchiveTabs button { border: 0; border-radius: 7px; padding: 6px 10px; color: var(--ui-secondary); background: transparent; font-size: 12px; cursor: pointer; }
+.sessionArchiveTabs button.active { color: var(--ui-text); background: var(--ui-accent-soft); }
+.modelProviderSettings .settingsSectionHeader { align-items: flex-start; }
+.settingsInlineMessage, .settingsInlineNotice { margin: 10px 16px 0; }
+.settingsInlineNotice { color: var(--ui-accent); font-size: 13px; padding: 10px 12px; background: var(--ui-accent-soft); border-radius: 10px; }
+.providerCards { display: grid; gap: 10px; padding: 12px 16px 16px; }
+.providerCard { display: flex; justify-content: space-between; gap: 16px; padding: 14px; border: 1px solid var(--ui-border); border-radius: 12px; background: var(--ui-raised); }
+.providerCard > div:first-child { min-width: 0; display: grid; gap: 4px; }
+.providerCard strong { color: var(--ui-text); }
+.providerCard small { color: var(--ui-secondary); overflow-wrap: anywhere; }
+.providerCardActions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.dangerButton { color: var(--ui-red) !important; }
+@media (max-width: 700px) {
+  .sessionArchiveTabs { width: 100%; justify-content: space-between; }
+  .sessionArchiveTabs button { flex: 1; }
+  .providerCard { display: grid; }
+  .providerCardActions { justify-content: flex-start; }
+}
+
+/* Declarative response parser output and editor */
+.parsedResponseCard {
+  border: 1px solid var(--ui-border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ui-surface) 92%, var(--ui-accent) 8%);
+  overflow: hidden;
+}
+.parsedResponseHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ui-border);
+  background: color-mix(in srgb, var(--ui-surface) 86%, var(--ui-accent) 14%);
+}
+.parsedResponseHeader strong { font-size: 0.95rem; }
+.parsedResponseHeader span { color: var(--ui-secondary); font-size: 0.75rem; }
+.parsedResponseFields { margin: 0; padding: 10px 14px; }
+.parsedResponseField { display: grid; grid-template-columns: minmax(88px, 0.28fr) minmax(0, 1fr); gap: 12px; padding: 7px 0; border-bottom: 1px solid color-mix(in srgb, var(--ui-border) 65%, transparent); }
+.parsedResponseField:last-child { border-bottom: 0; }
+.parsedResponseField dt { color: var(--ui-secondary); font-size: 0.78rem; }
+.parsedResponseField dd { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.parsedResponseField-text dd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem; }
+.parsedResponseField-multiline dd { line-height: 1.6; }
+.parsedResponseBadge { display: inline-flex; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--ui-accent) 22%, transparent); color: var(--ui-accent-strong, var(--ui-accent)); font-size: 0.78rem; font-weight: 700; }
+.responseParserCards { gap: 10px; }
+.responseParserCard small { line-height: 1.5; }
+.parserJsonEditor { width: 100%; min-height: 300px; box-sizing: border-box; border: 1px solid var(--ui-border); border-radius: 10px; background: var(--ui-bg, #111); color: var(--ui-text); padding: 12px; font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+@media (max-width: 600px) { .parsedResponseField { grid-template-columns: 1fr; gap: 3px; } .parsedResponseHeader { align-items: flex-start; flex-direction: column; gap: 4px; } }
+
+.inlineFieldActions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.inlineFieldActions select { flex: 1 1 240px; min-width: 0; }
+.inlineFieldActions small { flex-basis: 100%; color: var(--ui-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.formStatus { color: var(--ui-secondary); font-size: 12px; line-height: 1.5; }
+.hostCardActions .ghostButton + .ghostButton { margin-left: 0; }

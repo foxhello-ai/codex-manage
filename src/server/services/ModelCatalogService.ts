@@ -16,6 +16,7 @@ type ModelCatalogCache = {
 type ModelCatalogClient = Pick<CodexAppServerClient, "request" | "getSnapshot">;
 
 export type ModelCatalogServiceOptions = {
+  configuredModels?: () => Promise<ModelOption[]>;
   cacheTtlMs?: number;
   pageSize?: number;
   maxPages?: number;
@@ -23,6 +24,7 @@ export type ModelCatalogServiceOptions = {
 };
 
 export class ModelCatalogService {
+  private readonly configuredModels?: () => Promise<ModelOption[]>;
   private readonly cacheTtlMs: number;
   private readonly pageSize: number;
   private readonly maxPages: number;
@@ -34,6 +36,7 @@ export class ModelCatalogService {
     private readonly appServer: ModelCatalogClient,
     options: ModelCatalogServiceOptions = {}
   ) {
+    this.configuredModels = options.configuredModels;
     this.cacheTtlMs = options.cacheTtlMs ?? 60_000;
     this.pageSize = options.pageSize ?? 100;
     this.maxPages = options.maxPages ?? 20;
@@ -42,12 +45,12 @@ export class ModelCatalogService {
 
   async list(query: { forceRefresh?: boolean; allowStale?: boolean } = {}): Promise<ModelCatalogResponse> {
     if (!query.forceRefresh && this.cache && this.cache.expiresAtMs > this.now()) {
-      return this.snapshot(this.cache, false, null);
+      return this.withConfiguredModels(this.snapshot(this.cache, false, null));
     }
 
     if (!query.forceRefresh && query.allowStale && this.cache) {
       void this.startRefresh();
-      return this.snapshot(this.cache, true, null);
+      return this.withConfiguredModels(this.snapshot(this.cache, true, null));
     }
 
     return this.startRefresh();
@@ -74,7 +77,7 @@ export class ModelCatalogService {
     return catalog.models.find((option) => option.model === normalized) ?? null;
   }
 
-  async validateSelection(model: string, reasoningEffort: string | null): Promise<ValidatedModelSelection> {
+  async validateSelection(model: string, reasoningEffort: string | null, modelProvider: string | null = null): Promise<ValidatedModelSelection> {
     const normalizedModel = model.trim();
     if (!normalizedModel || normalizedModel.length > 200) {
       throw new ModelDomainError("MODEL_NOT_SUPPORTED", "请求模型不在当前支持列表中", 422, {
@@ -83,10 +86,10 @@ export class ModelCatalogService {
     }
 
     let catalog = await this.list();
-    let option = catalog.models.find((candidate) => candidate.model === normalizedModel) ?? null;
+    let option = catalog.models.find((candidate) => candidate.model === normalizedModel && (candidate.providerId ?? null) === modelProvider) ?? null;
     if (!option) {
       catalog = await this.list({ forceRefresh: true });
-      option = catalog.models.find((candidate) => candidate.model === normalizedModel) ?? null;
+      option = catalog.models.find((candidate) => candidate.model === normalizedModel && (candidate.providerId ?? null) === modelProvider) ?? null;
     }
 
     if (!option) {
@@ -106,9 +109,26 @@ export class ModelCatalogService {
 
     return {
       model: option.model,
+      modelProvider: option.providerId ?? null,
       reasoningEffort: normalizedEffort,
       option
     };
+  }
+
+  private async withConfiguredModels(response: ModelCatalogResponse): Promise<ModelCatalogResponse> {
+    if (!this.configuredModels) return response;
+    try {
+      const configured = await this.configuredModels();
+      const seen = new Set(response.models.map((model) => `${model.providerId ?? ""}:${model.model}`));
+      return { ...response, models: [...response.models, ...configured.filter((model) => {
+        const key = `${model.providerId ?? ""}:${model.model}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })] };
+    } catch {
+      return response;
+    }
   }
 
   invalidate(): void {
@@ -143,7 +163,7 @@ export class ModelCatalogService {
         expiresAtMs: this.now() + this.cacheTtlMs
       } satisfies ModelCatalogCache;
       this.cache = cache;
-      return this.snapshot(cache, false, null);
+      return this.withConfiguredModels(this.snapshot(cache, false, null));
     } catch (error) {
       const message = sanitizeModelError(error);
       if (this.cache) return this.snapshot(this.cache, true, message);

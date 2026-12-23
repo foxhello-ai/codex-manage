@@ -664,4 +664,24 @@ describe("SessionService", () => {
     });
   });
 
+  it("lists active and archived sessions across providers when archive=all", async () => {
+    const calls: Array<{ method: string; params: unknown }> = [];
+    const service = new SessionService({
+      getSnapshot: () => ({ status: "ready" as const, pid: 1, lastError: null, initialized: true }),
+      request: async <T = unknown>(method: string, params?: unknown) => {
+        calls.push({ method, params });
+        const request = params as { archived?: boolean };
+        return {
+          data: request.archived ? [{ id: "archived-provider", preview: "archived" }] : [{ id: "active-provider", preview: "active" }],
+          nextCursor: null
+        } as T;
+      }
+    });
+
+    const sessions = await service.listSessions({ archive: "all" });
+    expect(sessions.map((session) => session.id)).toEqual(["active-provider", "archived-provider"]);
+    expect(calls.map((call) => (call.params as { archived?: boolean; modelProviders?: string[] }).archived)).toEqual([false, true]);
+    expect(calls.every((call) => (call.params as { modelProviders?: string[] }).modelProviders?.length === 0)).toBe(true);
+  });
+
 });

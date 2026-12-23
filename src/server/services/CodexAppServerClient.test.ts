@@ -213,8 +213,32 @@ it("starts a remote app-server through a non-interactive SSH stream", async () =
   await client.stop();
 });
 
+
+it("starts a manual password SSH app-server without putting the password in argv", async () => {
+  const fake = createFakeProcess();
+  const spawnCalls: any[] = [];
+  readJsonLines(fake.stdin, (message) => {
+    if (message.method === "initialize") fake.stdout.write(`${JSON.stringify({ id: message.id, result: {} })}\n`);
+  });
+  const client = new CodexAppServerClient({
+    codexCliPath: "codex", transport: "ssh", sshHost: "10.0.0.20", sshPort: 2222, sshUser: "deploy",
+    sshAuthMethod: "password", sshPassword: "super-secret", sshPath: "/usr/bin/ssh", sshPassPath: "/usr/bin/sshpass",
+    remoteCodexCliPath: "/opt/codex/bin/codex", spawnProcess: ((command: string, args: string[], options: any) => {
+      spawnCalls.push({ command, args, options });
+      return fake;
+    }) as any
+  });
+  await client.start();
+  expect(spawnCalls[0].command).toBe("/usr/bin/sshpass");
+  expect(spawnCalls[0].args).toContain("deploy@10.0.0.20");
+  expect(spawnCalls[0].args).toContain("-p");
+  expect(spawnCalls[0].args).not.toContain("super-secret");
+  expect(spawnCalls[0].options.env.SSHPASS).toBe("super-secret");
+  await client.stop();
+});
+
 it("rejects SSH transport without an alias", () => {
   expect(() => new CodexAppServerClient({ codexCliPath: "codex", transport: "ssh" })).toThrow(
-    "SSH app-server transport requires sshAlias"
+    "SSH app-server transport requires sshAlias or sshHost"
   );
 });

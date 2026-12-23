@@ -36,6 +36,7 @@ export type CreateCollaboratorResponse = {
 };
 
 export type HostTransport = "local" | "ssh";
+export type SshAuthMethod = "config" | "password" | "private_key";
 
 export type HostConnectionSnapshot = {
   state: "idle" | "scheduled" | "reconnecting" | "ready" | "exhausted";
@@ -48,11 +49,22 @@ export type HostConnectionSnapshot = {
   lastError: string | null;
 };
 
+export type SshConfigEntry = {
+  alias: string;
+  hostName: string | null;
+  user: string | null;
+  port: string | null;
+};
+
 export type HostSummary = {
   id: string;
   name: string;
   transport: HostTransport;
   sshAlias: string | null;
+  sshHost?: string | null;
+  sshPort?: number | null;
+  sshUser?: string | null;
+  sshAuthMethod?: SshAuthMethod | null;
   codexCliPath: string;
   codexCliVersion: string | null;
   codexVersionError: string | null;
@@ -225,6 +237,34 @@ export type ModelOption = {
   defaultReasoningEffort: string | null;
   upgradeModel: string | null;
   upgradeCopy: string | null;
+  providerId?: string | null;
+  providerName?: string | null;
+};
+
+export type ModelProviderSummary = {
+  id: string;
+  name: string;
+  baseUrl: string;
+  models: string[];
+  wireApi: "responses" | "chat_completions";
+  apiKeyConfigured: boolean;
+  apiKeyMasked: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ModelProviderDiscoveryResponse = {
+  models: string[];
+  status: number | null;
+  error: string | null;
+};
+
+export type ModelProviderInput = {
+  name: string;
+  baseUrl: string;
+  models: string[];
+  wireApi?: "responses" | "chat_completions";
+  apiKey?: string;
 };
 
 export type ModelCatalogResponse = {
@@ -239,6 +279,7 @@ export type ModelSelectionMode = "follow_session" | "override";
 export type PersistedModelSelection = {
   mode: ModelSelectionMode;
   preferredModel: string | null;
+  preferredModelProvider?: string | null;
   preferredReasoningEffort: string | null;
   updatedAt: string | null;
 };
@@ -259,21 +300,25 @@ export type UpdateModelSelectionInput =
   | {
       mode: "follow_session";
       model?: null;
+      modelProvider?: null;
       reasoningEffort?: null;
     }
   | {
       mode: "override";
       model: string;
+      modelProvider?: string | null;
       reasoningEffort?: string | null;
     };
 
 export type ModelOverrideInput = {
   model: string;
+  modelProvider?: string | null;
   reasoningEffort?: string | null;
 };
 
 export type ValidatedModelSelection = {
   model: string;
+  modelProvider?: string | null;
   reasoningEffort: string | null;
   option: ModelOption;
 };
@@ -281,6 +326,7 @@ export type ValidatedModelSelection = {
 export type ResolvedModelOverride = {
   mode: ModelSelectionMode;
   model: string | null;
+  modelProvider?: string | null;
   reasoningEffort: string | null;
 };
 
@@ -315,6 +361,27 @@ export type SessionDetail = SessionSummary & {
   modelState: SessionModelState;
   turns: SessionTurn[];
   historyPage?: { nextCursor: string | null; version: string | null; unchanged: boolean };
+};
+
+
+export type ResponseParserField = {
+  tag: string;
+  label: string;
+  render?: "text" | "badge" | "datetime" | "multiline";
+  required?: boolean;
+};
+
+export type ResponseParserConfig = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  format: "xml";
+  rootTag: string;
+  title?: string | null;
+  fields: ResponseParserField[];
+  builtin?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 export type SessionTurn = {

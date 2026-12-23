@@ -68,9 +68,12 @@ type ThreadReadResponse = {
   thread?: unknown;
 };
 
+export type SessionArchiveFilter = "all" | "active" | "archived";
+
 type ListSessionsParams = {
   search?: string;
   limit?: number;
+  archive?: SessionArchiveFilter;
 };
 
 type GetSessionDetailParams = {
@@ -96,7 +99,7 @@ type MetadataStore = {
   updatePermissionMode?(sessionId: string, permissionMode: SessionPermissionMode): Promise<unknown>;
 };
 
-const DEFAULT_SESSION_SCAN_LIMIT = 1000;
+const DEFAULT_SESSION_SCAN_LIMIT = Number.MAX_SAFE_INTEGER;
 const SESSION_PAGE_SIZE = 100;
 
 export class SessionService {
@@ -121,8 +124,8 @@ export class SessionService {
   async listSessions(params: ListSessionsParams = {}): Promise<SessionSummary[]> {
     this.assertReady();
 
-    const scanLimit = params.search ? DEFAULT_SESSION_SCAN_LIMIT : params.limit ?? DEFAULT_SESSION_SCAN_LIMIT;
-    const threads = await this.scanThreads(scanLimit);
+    const scanLimit = DEFAULT_SESSION_SCAN_LIMIT;
+    const threads = await this.scanThreads(scanLimit, params.archive ?? "active");
 
     const metadata = await this.readMetadata();
     const searchTerm = params.search?.trim().toLocaleLowerCase() ?? "";
@@ -139,10 +142,10 @@ export class SessionService {
   }
 
   // Recent sessions use the app-server cursor directly: the first screen needs one page.
-  async listSessionPage(params: { limit?: number; cursor?: string } = {}): Promise<{ sessions: SessionSummary[]; nextCursor: string | null }> {
+  async listSessionPage(params: { limit?: number; cursor?: string; archive?: SessionArchiveFilter } = {}): Promise<{ sessions: SessionSummary[]; nextCursor: string | null }> {
     this.assertReady();
     const [response, metadata] = await Promise.all([
-      this.requestThreadPage(params.limit ?? 30, params.cursor ?? null),
+      this.requestThreadPage(params.limit ?? 30, params.cursor ?? null, params.archive ?? "active"),
       this.readMetadata()
     ]);
     return {
@@ -179,12 +182,15 @@ export class SessionService {
     this.scanRequests.clear();
   }
 
-  private requestThreadPage(limit: number, cursor: string | null): Promise<ThreadListResponse> {
-    const key = JSON.stringify([this.appServer.getSnapshot().pid, limit, cursor]);
+  private requestThreadPage(limit: number, cursor: string | null, archive: SessionArchiveFilter = "active", includeAllProviders = false): Promise<ThreadListResponse> {
+    const key = JSON.stringify([this.appServer.getSnapshot().pid, limit, cursor, archive, includeAllProviders]);
     const existing = this.listRequests.get(key);
     if (existing) return existing;
     const request = this.appServer.request<ThreadListResponse>("thread/list", {
-      cursor, limit, sortDirection: "desc", sortKey: "updated_at", archived: false, searchTerm: null
+      cursor, limit, sortDirection: "desc", sortKey: "updated_at",
+      archived: archive === "archived",
+      ...(includeAllProviders ? { modelProviders: [] } : {}),
+      searchTerm: null
     });
     this.listRequests.set(key, request);
     void request.finally(() => {
@@ -193,8 +199,8 @@ export class SessionService {
     return request;
   }
 
-  private async scanThreads(scanLimit: number): Promise<unknown[]> {
-    const key = `${this.appServer.getSnapshot().pid}:${scanLimit}`;
+  private async scanThreads(scanLimit: number, archive: SessionArchiveFilter): Promise<unknown[]> {
+    const key = `${this.appServer.getSnapshot().pid}:${scanLimit}:${archive}`;
     const cached = this.listCache.get(key);
     if (cached && cached.expiresAt > Date.now()) return cached.threads;
     const existing = this.scanRequests.get(key);
@@ -202,14 +208,17 @@ export class SessionService {
     let request!: Promise<unknown[]>;
     request = (async () => {
       const threads: unknown[] = [];
-      const seenCursors = new Set<string>();
-      let cursor: string | null = null;
-      while (threads.length < scanLimit) {
-        const response = await this.requestThreadPage(Math.min(SESSION_PAGE_SIZE, scanLimit - threads.length), cursor);
-        threads.push(...(response.data ?? []));
-        cursor = readString(response.nextCursor);
-        if (!cursor || seenCursors.has(cursor)) break;
-        seenCursors.add(cursor);
+      const states: SessionArchiveFilter[] = archive === "all" ? ["active", "archived"] : [archive];
+      for (const state of states) {
+        const seenCursors = new Set<string>();
+        let cursor: string | null = null;
+        while (threads.length < scanLimit) {
+          const response = await this.requestThreadPage(Math.min(SESSION_PAGE_SIZE, scanLimit - threads.length), cursor, state, archive === "all");
+          threads.push(...(response.data ?? []));
+          cursor = readString(response.nextCursor);
+          if (!cursor || seenCursors.has(cursor)) break;
+          seenCursors.add(cursor);
+        }
       }
       // Never cache across an explicit invalidation or failed request.
       if (this.scanRequests.get(key) === request) {
@@ -362,6 +371,7 @@ export class SessionService {
     const persisted = metadata?.modelSelection ?? {
       mode: "follow_session" as const,
       preferredModel: null,
+      preferredModelProvider: null,
       preferredReasoningEffort: null,
       updatedAt: null
     };

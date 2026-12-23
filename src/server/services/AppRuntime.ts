@@ -82,9 +82,17 @@ export class AppRuntime extends EventEmitter {
       codexCliPath: config.codexCliPath,
       transport: config.appServerTransport,
       sshAlias: config.sshAlias,
+      sshHost: config.sshHost,
+      sshPort: config.sshPort,
+      sshUser: config.sshUser,
+      sshAuthMethod: config.sshAuthMethod,
+      sshPassword: config.sshPassword,
+      sshPrivateKey: config.sshPrivateKey,
       sshPath: config.sshPath,
+      sshPassPath: config.sshPassPath,
       remoteCodexCliPath: config.remoteCodexCliPath,
-      threadUnloadDelaySecs: config.autoReleaseEnabled !== false ? 1 : undefined
+      threadUnloadDelaySecs: config.autoReleaseEnabled !== false ? 1 : undefined,
+      modelProviderConfigFile: config.modelProviderFile
     });
     this.runtimeManager = new RuntimeManager(this.appServer, {
       historyDirectory: config.sessionsDir,
@@ -301,7 +309,14 @@ export class AppRuntime extends EventEmitter {
       const version = await detectCodexVersion(this.config.codexCliPath, {
         transport: this.config.appServerTransport,
         sshAlias: this.config.sshAlias,
+        sshHost: this.config.sshHost,
+        sshPort: this.config.sshPort,
+        sshUser: this.config.sshUser,
+        sshAuthMethod: this.config.sshAuthMethod,
+        sshPassword: this.config.sshPassword,
+        sshPrivateKey: this.config.sshPrivateKey,
         sshPath: this.config.sshPath,
+        sshPassPath: this.config.sshPassPath,
         remoteCodexCliPath: this.config.remoteCodexCliPath
       });
       validateCodexCliVersion(version, this.config.expectedCodexCliVersion);

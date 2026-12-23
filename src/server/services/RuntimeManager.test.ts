@@ -633,7 +633,7 @@ describe("RuntimeManager", () => {
       },
       {
         method: "thread/settings/update",
-        params: { threadId: "thread-1", effort: "high" }
+        params: { threadId: "thread-1", model: "gpt-5.6-sol", effort: "high" }
       },
       {
         method: "turn/start",

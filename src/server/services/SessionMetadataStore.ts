@@ -133,6 +133,7 @@ function normalizeModelSelection(value: unknown): PersistedModelSelection {
   const record = asRecord(value);
   const mode = record.mode === "override" ? "override" : "follow_session";
   const preferredModel = readTrimmedString(record.preferredModel);
+  const preferredModelProvider = readTrimmedString(record.preferredModelProvider);
   const preferredReasoningEffort = readTrimmedString(record.preferredReasoningEffort);
   const updatedAt = readTrimmedString(record.updatedAt);
 
@@ -148,6 +149,7 @@ function normalizeModelSelection(value: unknown): PersistedModelSelection {
   return {
     mode,
     preferredModel,
+    ...(preferredModelProvider ? { preferredModelProvider } : {}),
     preferredReasoningEffort,
     updatedAt
   };

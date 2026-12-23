@@ -7,6 +7,8 @@ import { registerAuthHook } from "./auth/hooks";
 import { registerAuthRoutes } from "./routes/auth";
 import { registerConfigRoutes } from "./routes/config";
 import { registerModelRoutes } from "./routes/models";
+import { registerModelProviderRoutes } from "./routes/modelProviders";
+import { registerResponseParserRoutes } from "./routes/responseParsers";
 import { registerRuntimeRoutes } from "./routes/runtime";
 import { registerSessionRoutes } from "./routes/sessions";
 import { registerHostRoutes } from "./routes/hosts";
@@ -22,6 +24,7 @@ import { ActivityCenter } from "./services/ActivityCenter";
 import { PushDelivery } from "./services/PushDelivery";
 import { registerSecureAccess } from "./secureAccess";
 import { HostRuntimeRegistry } from "./services/HostRuntimeRegistry";
+import { ResponseParserStore } from "./services/ResponseParserStore";
 
 const config = loadConfig();
 
@@ -35,6 +38,7 @@ if (access) registerSecureAccess(app, access.origin, !access.cert);
 const desktopQuestions = new DesktopQuestionService(process.env.CODEX_HOME ?? dirname(config.sessionsDir), `${config.metadataFile}.desktop-questions.json`);
 app.addHook("onClose", async () => desktopQuestions.dispose());
 const hostRegistry = new HostRuntimeRegistry(config, desktopQuestions);
+const responseParserStore = new ResponseParserStore(`${config.metadataFile}.response-parsers.json`);
 const push = process.env.CODEX_WEB_PUSH_SUBJECT
   ? new PushDelivery(`${config.metadataFile}.push.json`, process.env.CODEX_WEB_PUSH_SUBJECT) : undefined;
 const center = new ActivityCenter(hostRegistry, notice => {
@@ -68,6 +72,8 @@ registerCollaborationRoutes(app, collaborationStore);
 registerConfigRoutes(app, config, () => runtime.getSnapshot(), hostRegistry, push?.publicKey);
 registerActivityRoutes(app, center, push);
 registerModelRoutes(app, modelCatalog);
+registerModelProviderRoutes(app, hostRegistry, collaborationStore);
+registerResponseParserRoutes(app, responseParserStore, collaborationStore);
 registerRuntimeRoutes(app, runtime, modelCatalog);
 registerSessionRoutes(app, sessionService, jsonlSessionParser, runtime.runtimeManager, sessionModelService, collaborationStore, taskStore, desktopQuestions);
 registerHostRoutes(app, hostRegistry, collaborationStore);

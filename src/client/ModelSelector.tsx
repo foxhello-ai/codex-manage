@@ -25,43 +25,48 @@ export function ModelSelector({
   onApply: (input: UpdateModelSelectionInput) => Promise<void>;
 }) {
   const [selectedModel, setSelectedModel] = useState<string | null>(null);
+  const [selectedProvider, setSelectedProvider] = useState<string | null>(null);
   const [reasoningEffort, setReasoningEffort] = useState<string | null>(null);
   const [effortNotice, setEffortNotice] = useState<string | null>(null);
   const [mobileMenu, setMobileMenu] = useState<MobileModelMenu>(null);
   const models = useMemo(() => filterAndSortModels(catalog?.models ?? [], ""), [catalog]);
-  const selected = catalog?.models.find((model) => model.model === selectedModel) ?? null;
+  const selected = catalog?.models.find((model) => model.model === selectedModel && (model.providerId ?? null) === selectedProvider) ?? null;
 
   useEffect(() => {
     if (!open) return;
     const preferred = current.mode === "override" ? current.preferredModel : null;
-    const initial = catalog?.models.find((model) => model.model === preferred)
+    const preferredProvider = current.mode === "override" ? current.preferredModelProvider : null;
+    const initial = catalog?.models.find((model) => model.model === preferred && (model.providerId ?? null) === preferredProvider)
+      ?? catalog?.models.find((model) => model.model === preferred)
       ?? catalog?.models.find((model) => model.isDefault)
       ?? catalog?.models[0]
       ?? null;
     const previousEffort = current.preferredReasoningEffort ?? current.actualReasoningEffort;
     setSelectedModel(initial?.model ?? null);
+    setSelectedProvider(initial?.providerId ?? null);
     setReasoningEffort(initial ? defaultEffortForModel(initial, previousEffort) : null);
     setEffortNotice(initial && previousEffort && !initial.supportedReasoningEfforts.includes(previousEffort)
       ? `原推理强度 ${previousEffort} 不受支持，已选择 ${initial.defaultReasoningEffort ?? "模型默认值"}。`
       : null);
     setMobileMenu(null);
-  }, [open, catalog, current.mode, current.preferredModel, current.preferredReasoningEffort, current.actualReasoningEffort]);
+  }, [open, catalog, current.mode, current.preferredModel, current.preferredModelProvider, current.preferredReasoningEffort, current.actualReasoningEffort]);
 
   if (!open) return null;
 
   function applyMobileModel(model: ModelOption) {
     const nextEffort = defaultEffortForModel(model, reasoningEffort ?? current.actualReasoningEffort);
     setSelectedModel(model.model);
+    setSelectedProvider(model.providerId ?? null);
     setReasoningEffort(nextEffort);
     setMobileMenu(null);
-    void onApply({ mode: "override", model: model.model, reasoningEffort: nextEffort });
+    void onApply({ mode: "override", model: model.model, modelProvider: model.providerId ?? null, reasoningEffort: nextEffort });
   }
 
   function applyMobileEffort(nextEffort: string | null) {
     setReasoningEffort(nextEffort);
     setEffortNotice(null);
     setMobileMenu(null);
-    if (selectedModel) void onApply({ mode: "override", model: selectedModel, reasoningEffort: nextEffort });
+    if (selectedModel) void onApply({ mode: "override", model: selectedModel, modelProvider: selectedProvider, reasoningEffort: nextEffort });
   }
 
   return (
@@ -111,7 +116,7 @@ export function ModelSelector({
                 >
                   <span>
                     <strong>{model.displayName}</strong>
-                    <small>{model.model}</small>
+                    <small>{model.providerName ? `${model.providerName} · ` : ""}{model.model}</small>
                   </span>
                   {model.model === current.actualModel ? <b>当前</b> : model.isDefault ? <b>默认</b> : null}
                 </button>

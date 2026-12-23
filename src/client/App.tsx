@@ -3,8 +3,8 @@ import { DeviceSettings, disablePush, renewPush } from "./DeviceSettings";
 import { parseQuestionReplies } from "../shared/desktopQuestions";
 import { DesktopQuestionsPanel } from "./DesktopQuestionsPanel";
 import { CSSProperties, ChangeEvent, ClipboardEvent, FormEvent, Fragment, KeyboardEvent, PointerEvent, ReactNode, RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ApiRequestError, attachSessionToTask, branchSession, continueSessionFromHistory, createCollaborator, createSession, createTask, createTaskSession, getCollaborators, getHealthStatus, getHostHealth, getLoginAccounts, getMe, getModels, getPublicConfig, getSessionDetail, getSessionRuntime, getSessionWebSocketUrl, getSessions, getTask, getTasks, login, logout, reconnectHost, recoverTask, reloadRuntime, resumeSession, sendSessionInput, submitApproval, updateCollaboratorGrants, updateCollaboratorStatus, updateSessionMetadata, updateSessionModel, updateTask, uploadSessionAttachment, type UploadedSessionAttachment } from "../shared/api";
-import type { ApprovalDecision, ApprovalSummary, Collaborator, HealthStatus, HostSummary, LoginAccount, ModelCatalogResponse, PublicConfig, RuntimeSnapshot, SessionBranchMode, SessionDetail, SessionModelState, SessionPermissionMode, SessionSummary, SessionStatus, SessionTurnItem, TaskDetail, TaskSummary, UpdateModelSelectionInput, UserIdentity, UserSession, WebSessionEvent } from "../shared/models";
+import { ApiRequestError, attachSessionToTask, branchSession, continueSessionFromHistory, createCollaborator, createHost, createSession, createTask, createTaskSession, getCollaborators, getHealthStatus, getHostHealth, getLoginAccounts, getMe, getModels, getModelProviders, getResponseParsers, getPublicConfig, getSshConfigEntries, getSessionDetail, getSessionRuntime, getSessionWebSocketUrl, getSessions, getTask, getTasks, login, logout, reconnectHost, recoverTask, reloadRuntime, resumeSession, saveModelProvider, deleteModelProvider, testModelProvider, testHost, testHostConnection, discoverModelProvider, saveResponseParser, deleteResponseParser, sendSessionInput, submitApproval, updateCollaboratorGrants, updateCollaboratorStatus, updateSessionMetadata, updateSessionModel, updateTask, uploadSessionAttachment, type CreateHostInput, type UploadedSessionAttachment } from "../shared/api";
+import type { ApprovalDecision, ApprovalSummary, Collaborator, HealthStatus, HostSummary, SshConfigEntry, LoginAccount, ModelCatalogResponse, ModelProviderInput, ModelProviderSummary, PublicConfig, ResponseParserConfig, RuntimeSnapshot, SessionBranchMode, SessionDetail, SessionModelState, SessionPermissionMode, SessionSummary, SessionStatus, SessionTurnItem, TaskDetail, TaskSummary, UpdateModelSelectionInput, UserIdentity, UserSession, WebSessionEvent } from "../shared/models";
 import { ModelSelector } from "./ModelSelector";
 import { BottomSheet } from "./BottomSheet";
 import { useVisualViewport } from "./useVisualViewport";
@@ -18,12 +18,14 @@ import { mergeSessionHistory, mergeDesktopTurns } from "./sessionHistory";
 import type { DesktopHistoryPage } from "../shared/desktopQuestions";
 import { InteractionCard } from "./InteractionCard";
 import { CopyTextControl, MarkdownContent } from "./MarkdownRenderer";
+import { parseResponseText, type ParsedResponse } from "./responseParser";
 import { HostPicker } from "./HostPicker";
 
 type LoadState = "loading" | "ready" | "error";
 type WebSocketStatus = "idle" | "connecting" | "connected" | "disconnected";
 type DashboardView = "tasks" | "list" | "settings" | "hosts" | "members" | "detail" | "invalid";
 type SessionListMode = "workspace" | "task" | "recent";
+type SessionArchiveFilter = "all" | "active" | "archived";
 
 type LiveCommand = {
   id: string;
@@ -318,6 +320,7 @@ function Dashboard({
   const [createTaskSessionHistory, setCreateTaskSessionHistory] = useState<SessionSummary[]>([]);
   const [loadingCreateTaskSession, setLoadingCreateTaskSession] = useState(false);
   const [sessionListMode, setSessionListMode] = useState<SessionListMode>("recent");
+  const [sessionArchive, setSessionArchive] = useState<SessionArchiveFilter>("all");
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     safeInitialRoute.kind === "detail" ? safeInitialRoute.sessionId : null
   );
@@ -344,6 +347,7 @@ function Dashboard({
   const [branchingMode, setBranchingMode] = useState<SessionBranchMode | null>(null);
   const [historyContinuationPending, setHistoryContinuationPending] = useState(false);
   const [modelCatalog, setModelCatalog] = useState<ModelCatalogResponse | null>(null);
+  const [responseParsers, setResponseParsers] = useState<ResponseParserConfig[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
   const [modelCatalogError, setModelCatalogError] = useState<string | null>(null);
   const [modelActionError, setModelActionError] = useState<string | null>(null);
@@ -382,7 +386,7 @@ function Dashboard({
     ? runtime.modelSelection
     : sessionDetail?.modelState ?? runtime?.modelSelection ?? emptyModelState();
 
-  async function loadSessions(nextSearch = searchRef.current, appendCursor?: string, hostIdOverride = activeHostId) {
+  async function loadSessions(nextSearch = searchRef.current, appendCursor?: string, hostIdOverride = activeHostId, archiveOverride = sessionArchive) {
     sessionListRequestRef.current?.abort();
     const controller = new AbortController();
     sessionListRequestRef.current = controller;
@@ -390,9 +394,9 @@ function Dashboard({
     else setLoadingSessions(true);
     setSessionError(null);
     try {
-      const paginated = sessionListModeRef.current === "recent" && !nextSearch.trim();
+      const paginated = archiveOverride === "active" && sessionListModeRef.current === "recent" && !nextSearch.trim();
       const response = await getSessions(nextSearch, {
-        paginated, ...(paginated ? { limit: 30, cursor: appendCursor } : {}), signal: controller.signal, hostId: hostIdOverride
+        paginated, archive: archiveOverride, ...(paginated ? { limit: 30, cursor: appendCursor } : {}), signal: controller.signal, hostId: hostIdOverride
       });
       if (controller.signal.aborted) return;
       setSessions((current) => appendCursor
@@ -412,6 +416,13 @@ function Dashboard({
     sessionListModeRef.current = mode;
     setSessionListMode(mode);
     void loadSessions(searchRef.current);
+  }
+
+  function handleArchiveChange(filter: SessionArchiveFilter) {
+    if (filter === sessionArchive) return;
+    setSessionArchive(filter);
+    setSessionCursor(null);
+    void loadSessions(searchRef.current, undefined, activeHostId, filter);
   }
 
   async function loadTasks() {
@@ -460,6 +471,11 @@ function Dashboard({
     } finally {
       setReconnectingHostId(null);
     }
+  }
+
+  async function handleCreateHost(input: CreateHostInput) {
+    await createHost(input);
+    await loadDiagnostics();
   }
 
   async function handleReloadRuntime() {
@@ -564,6 +580,12 @@ function Dashboard({
     if ((safeInitialRoute.kind === "settings" || safeInitialRoute.kind === "hosts") && user.role === "owner") {
       void loadDiagnostics();
     }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void getResponseParsers().then(response => { if (active) setResponseParsers(response.parsers); }).catch(() => { if (active) setResponseParsers([]); });
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -1781,6 +1803,8 @@ function Dashboard({
         onSelect={handleSelectSession}
         mode={sessionListMode}
         onModeChange={handleListModeChange}
+        archive={sessionArchive}
+        onArchiveChange={handleArchiveChange}
         onMetadataSaved={handleMetadataSaved}
         onCreateSession={user.role === "owner" ? requestCreateSession : undefined}
         creatingSessionWorkspace={creatingSessionWorkspace}
@@ -1897,6 +1921,7 @@ function Dashboard({
                   liveMessages={liveMessages}
                   liveErrors={liveErrors}
                   liveTimeline={liveTimeline}
+                  responseParsers={responseParsers}
                   modelState={currentModelState}
                   updatingModel={updatingModel}
                   isChild={user.role === "child"}
@@ -1944,6 +1969,8 @@ function Dashboard({
           onBack={handleOpenSettings}
           onRefresh={loadDiagnostics}
           onReconnectHost={handleReconnectHost}
+          onTestHost={async (hostId) => { try { const result = await testHost(hostId); const label = result.sshAlias === "local" ? "本地主机连接" : "SSH 测试"; setDiagnosticsError(result.ok ? `${label}成功 · ${result.output ?? "连接可用"} · ${result.latencyMs} ms` : `${label}失败 · ${result.error ?? result.output ?? "未知错误"}`); } catch (caught) { setDiagnosticsError(caught instanceof Error ? caught.message : "主机连接测试失败"); } }}
+          onCreateHost={handleCreateHost}
         />
       ) : viewMode === "settings" ? (
         <SettingsPage
@@ -1962,6 +1989,8 @@ function Dashboard({
           onReconnectHost={handleReconnectHost}
           onOpenHosts={handleOpenHosts}
           onOpenMembers={handleOpenMembers}
+          activeHostId={activeHostId}
+          onResponseParsersChanged={setResponseParsers}
         />
       ) : viewMode === "members" ? (
         <MembersPage user={user} onBack={handleOpenSettings} />
@@ -2022,6 +2051,8 @@ function Dashboard({
               onSelect={handleSelectSession}
               mode={sessionListMode}
               onModeChange={handleListModeChange}
+              archive={sessionArchive}
+              onArchiveChange={handleArchiveChange}
               onMetadataSaved={handleMetadataSaved}
               onCreateSession={user.role === "owner" ? requestCreateSession : undefined}
               creatingSessionWorkspace={creatingSessionWorkspace}
@@ -2138,7 +2169,9 @@ function HostManagementPage({
   error,
   onBack,
   onRefresh,
-  onReconnectHost
+  onReconnectHost,
+  onTestHost,
+  onCreateHost
 }: {
   config: PublicConfig | null;
   hostHealth: Record<string, HealthStatus>;
@@ -2148,7 +2181,13 @@ function HostManagementPage({
   onBack: () => void;
   onRefresh: () => Promise<void>;
   onReconnectHost: (hostId: string) => Promise<void>;
+  onTestHost: (hostId: string) => Promise<void>;
+  onCreateHost: (input: CreateHostInput) => Promise<void>;
 }) {
+  const [addOpen, setAddOpen] = useState(false);
+  const [addBusy, setAddBusy] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+  const [testingHostId, setTestingHostId] = useState<string | null>(null);
   const cards = (config?.hosts ?? []).map((host) => {
     const health = hostHealth[host.id];
     const status = host.id === reconnectingHostId ? "pending" : hostStatus(host, health);
@@ -2159,9 +2198,14 @@ function HostManagementPage({
       <header className="managementHeader">
         <button className="iconButton" aria-label="返回设置" title="返回设置" onClick={onBack}><UiIcon name="back" /></button>
         <h2>主机管理</h2>
-        <button className="ghostButton" type="button" onClick={() => void onRefresh()} disabled={loading}>
-          <UiIcon name="refresh" />{loading ? "检查中…" : "刷新状态"}
-        </button>
+        <div className="managementHeaderActions">
+          <button className="ghostButton" type="button" onClick={() => { setAddError(null); setAddOpen(true); }}>
+            <UiIcon name="plus" />新增主机
+          </button>
+          <button className="ghostButton" type="button" onClick={() => void onRefresh()} disabled={loading}>
+            <UiIcon name="refresh" />{loading ? "检查中…" : "刷新状态"}
+          </button>
+        </div>
       </header>
       {error ? <div className="errorBanner" role="alert">{error}</div> : null}
       <section className="connectionOverview" aria-label="连接中心概览">
@@ -2193,7 +2237,10 @@ function HostManagementPage({
               {message ? <p className="hostCardError">{message}</p> : null}
               <div className="hostCardActions">
                 <span className="hostCardPid">{host.id === config?.defaultHostId ? "默认主机 · " : ""}PID {appServer.pid ?? "—"}</span>
-                <button className="ghostButton" type="button" onClick={() => void onReconnectHost(host.id)} disabled={Boolean(reconnectingHostId)}>
+                <button className="ghostButton" type="button" onClick={async () => { setTestingHostId(host.id); try { await onTestHost(host.id); } finally { setTestingHostId(null); } }} disabled={Boolean(reconnectingHostId) || Boolean(testingHostId)}>
+                  {testingHostId === host.id ? "测试中…" : "测试连接"}
+                </button>
+                <button className="ghostButton" type="button" onClick={() => void onReconnectHost(host.id)} disabled={Boolean(reconnectingHostId) || Boolean(testingHostId)}>
                   {reconnectingHostId === host.id ? "重连中…" : "重连主机"}
                 </button>
               </div>
@@ -2203,9 +2250,111 @@ function HostManagementPage({
       </section>
       <details className="hostConfigNote">
         <summary>如何配置执行主机？<UiIcon name="chevronDown" /></summary>
-        <p>在服务端修改 <code>CODEX_MANAGE_HOSTS</code> 并重启服务，即可更新主机列表。SSH 私钥和 Codex 凭证保留在服务端或远程主机上，无需在网页输入。</p>
+        <p>新增主机同时支持两种方式：可以选择服务端本地 <code>~/.ssh/config</code> 的 alias，也可以手工填写主机、端口、用户名和密码/私钥。手工方式的凭据只提交到管理台服务端保存，不要求先登录服务器修改配置。</p>
       </details>
+      {addOpen ? (
+        <AddHostDialog
+          busy={addBusy}
+          error={addError}
+          onClose={() => { if (!addBusy) setAddOpen(false); }}
+          onSubmit={async (input) => {
+            setAddBusy(true);
+            setAddError(null);
+            try {
+              await onCreateHost(input);
+              setAddOpen(false);
+            } catch (caught) {
+              setAddError(caught instanceof Error ? caught.message : "新增主机失败");
+            } finally {
+              setAddBusy(false);
+            }
+          }}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function AddHostDialog({ busy, error, onClose, onSubmit }: { busy: boolean; error: string | null; onClose: () => void; onSubmit: (input: CreateHostInput) => Promise<void> }) {
+  const [name, setName] = useState("");
+  const [connectionMode, setConnectionMode] = useState<"ssh-config" | "manual">("ssh-config");
+  const [sshAlias, setSshAlias] = useState("");
+  const [sshHost, setSshHost] = useState("");
+  const [sshPort, setSshPort] = useState("22");
+  const [sshUser, setSshUser] = useState("");
+  const [sshAuthMethod, setSshAuthMethod] = useState<"password" | "private_key">("password");
+  const [sshPassword, setSshPassword] = useState("");
+  const [sshPrivateKey, setSshPrivateKey] = useState("");
+  const [remoteCodexCliPath, setRemoteCodexCliPath] = useState("codex");
+  const [entries, setEntries] = useState<SshConfigEntry[]>([]);
+  const [configPath, setConfigPath] = useState<string | null>(null);
+  const [loadingConfig, setLoadingConfig] = useState(true);
+  const [testing, setTesting] = useState(false);
+  const [testMessage, setTestMessage] = useState<string | null>(null);
+  const formId = "add-host-form";
+  const manualReady = Boolean(sshHost.trim() && (sshAuthMethod === "password" ? sshPassword : sshPrivateKey));
+  const connectionReady = connectionMode === "ssh-config" ? Boolean(sshAlias.trim()) : manualReady;
+
+  async function loadSshConfig() {
+    setLoadingConfig(true);
+    try {
+      const result = await getSshConfigEntries();
+      setEntries(result.entries);
+      setConfigPath(result.path);
+      if (!sshAlias && result.entries.length) {
+        setSshAlias(result.entries[0].alias);
+        setName(result.entries[0].alias);
+      }
+    } catch (caught) {
+      setTestMessage(caught instanceof Error ? caught.message : "读取本地 SSH config 失败");
+    } finally { setLoadingConfig(false); }
+  }
+  useEffect(() => { void loadSshConfig(); }, []);
+
+  function getConnectionInput(): CreateHostInput {
+    if (connectionMode === "ssh-config") return { name, sshAlias, sshAuthMethod: "config", remoteCodexCliPath };
+    return {
+      name, sshHost, sshPort: Number(sshPort) || 22, sshUser,
+      sshAuthMethod, ...(sshAuthMethod === "password" ? { sshPassword } : { sshPrivateKey }), remoteCodexCliPath
+    };
+  }
+
+  async function testConnection() {
+    if (!connectionReady) return;
+    setTesting(true); setTestMessage(null);
+    try {
+      const result = await testHostConnection(getConnectionInput());
+      setTestMessage(result.ok ? `连接成功 · ${result.output ?? "SSH 可用"} · ${result.latencyMs} ms` : `连接失败 · ${result.error ?? result.output ?? "未知错误"}`);
+    } catch (caught) { setTestMessage(caught instanceof Error ? caught.message : "SSH 测试失败"); }
+    finally { setTesting(false); }
+  }
+
+  return (
+    <BottomSheet
+      title="新增 SSH 主机"
+      description="可以选择服务端 SSH config，也可以保留原来的手工主机、密码或密钥配置。凭据只提交到管理台服务端。"
+      onClose={onClose}
+      busy={busy}
+      actions={<><button className="ghostButton" type="button" onClick={onClose} disabled={busy}>取消</button><button type="submit" form={formId} disabled={busy || !name.trim() || !connectionReady}>{busy ? "连接中…" : "保存并连接"}</button></>}
+    >
+      <form id={formId} className="hostForm" onSubmit={(event) => { event.preventDefault(); void onSubmit(getConnectionInput()); }}>
+        <label className="sheetField">连接方式<select value={connectionMode} onChange={(event) => { setConnectionMode(event.target.value as "ssh-config" | "manual"); setTestMessage(null); }}><option value="ssh-config">选择本地 SSH config alias</option><option value="manual">手工填写主机和凭据</option></select></label>
+        {connectionMode === "ssh-config" ? <>
+          <div className="sheetField"><span>从本地 SSH config 选择</span><div className="inlineFieldActions"><select value={sshAlias} onChange={(event) => { const value = event.target.value; setSshAlias(value); if (!name || name === sshAlias) setName(value); }} disabled={loadingConfig || entries.length === 0}><option value="">{loadingConfig ? "读取中…" : entries.length ? "请选择 SSH alias" : "未发现可用 alias"}</option>{entries.map((entry) => <option key={entry.alias} value={entry.alias}>{entry.alias}{entry.hostName ? ` · ${entry.hostName}` : ""}{entry.user ? ` · ${entry.user}` : ""}</option>)}</select><button className="ghostButton" type="button" onClick={() => void loadSshConfig()} disabled={loadingConfig}>刷新</button></div>{configPath ? <small>配置文件：{configPath}</small> : null}</div>
+          <label className="sheetField">SSH alias<input value={sshAlias} onChange={(event) => setSshAlias(event.target.value)} maxLength={255} placeholder="例如：prod-server" autoComplete="off" autoCapitalize="none" spellCheck={false} /></label>
+        </> : <>
+          <label className="sheetField">SSH 主机地址<input value={sshHost} onChange={(event) => setSshHost(event.target.value)} maxLength={255} placeholder="例如：10.0.0.20 或 server.example.com" autoComplete="off" autoCapitalize="none" spellCheck={false} /></label>
+          <div className="formGridTwo"><label className="sheetField">端口<input type="number" min="1" max="65535" value={sshPort} onChange={(event) => setSshPort(event.target.value)} /></label><label className="sheetField">用户名<input value={sshUser} onChange={(event) => setSshUser(event.target.value)} maxLength={255} placeholder="例如：deploy" autoComplete="username" /></label></div>
+          <label className="sheetField">认证方式<select value={sshAuthMethod} onChange={(event) => { setSshAuthMethod(event.target.value as "password" | "private_key"); setTestMessage(null); }}><option value="password">密码</option><option value="private_key">私钥内容</option></select></label>
+          {sshAuthMethod === "password" ? <label className="sheetField">SSH 密码<input type="password" value={sshPassword} onChange={(event) => setSshPassword(event.target.value)} autoComplete="new-password" /></label> : <label className="sheetField">SSH 私钥<textarea value={sshPrivateKey} onChange={(event) => setSshPrivateKey(event.target.value)} rows={5} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" spellCheck={false} /></label>}
+        </>}
+        <label className="sheetField">显示名称<input value={name} onChange={(event) => setName(event.target.value)} maxLength={120} placeholder="例如：生产服务器" autoComplete="off" /></label>
+        <label className="sheetField">远程 Codex CLI 路径<input value={remoteCodexCliPath} onChange={(event) => setRemoteCodexCliPath(event.target.value)} maxLength={255} placeholder="codex" autoComplete="off" autoCapitalize="none" spellCheck={false} /></label>
+        <div className="inlineFieldActions"><button className="ghostButton" type="button" onClick={() => void testConnection()} disabled={testing || !connectionReady}>{testing ? "测试中…" : "测试 SSH 连接"}</button>{testMessage ? <span className="formStatus" role="status">{testMessage}</span> : null}</div>
+        <p className="hostFormHint">{connectionMode === "ssh-config" ? "测试时使用服务端的 SSH config 和 alias。" : `测试时使用服务端的 ${sshAuthMethod === "password" ? "SSH 密码" : "临时私钥文件"}，不会把凭据写入浏览器或命令参数。`}</p>
+      </form>
+      {error ? <p className="errorText" role="alert">{error}</p> : null}
+    </BottomSheet>
   );
 }
 
@@ -2224,10 +2373,96 @@ function HostIdentity({ host }: { host: HostSummary | null }) {
       <span className={`hostTransportIcon ${transport}`}><UiIcon name={transport} /></span>
       <div>
         <strong>{host?.name ?? "本机"}</strong>
-        <small>{transport === "ssh" ? `SSH · ${host?.sshAlias ?? "远程主机"}` : "本机运行时"}</small>
+        <small>{transport === "ssh" ? `SSH · ${host?.sshAlias ?? `${host?.sshUser ? `${host.sshUser}@` : ""}${host?.sshHost ?? "远程主机"}`}` : "本机运行时"}</small>
       </div>
     </div>
   );
+}
+
+function ModelProviderSettings({ hostId }: { hostId?: string }) {
+  const [providers, setProviders] = useState<ModelProviderSummary[]>([]);
+  const [editing, setEditing] = useState<ModelProviderSummary | null>(null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function load() {
+    try { setProviders((await getModelProviders(hostId)).providers); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : "Provider 配置加载失败"); }
+  }
+  useEffect(() => { void load(); }, [hostId]);
+
+  async function save(input: ModelProviderInput & { id?: string }) {
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const response = await saveModelProvider(input, hostId);
+      setProviders((current) => input.id ? current.map((item) => item.id === input.id ? response.provider : item) : [...current, response.provider]);
+      setOpen(false);
+      setNotice(response.restartRequired ? "配置已保存；当前有运行中会话，空闲后请重新连接主机以加载 Provider。" : "配置已保存，已安全重载运行时。");
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Provider 保存失败"); }
+    finally { setBusy(false); }
+  }
+  async function remove(provider: ModelProviderSummary) {
+    if (!window.confirm(`确认删除 ${provider.name}？`)) return;
+    setBusy(true); setError(null);
+    try { await deleteModelProvider(provider.id, hostId); setProviders((current) => current.filter((item) => item.id !== provider.id)); setNotice("Provider 已删除"); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : "Provider 删除失败"); }
+    finally { setBusy(false); }
+  }
+  async function discover(input: ModelProviderInput & { id?: string }) {
+    const result = await discoverModelProvider(input, hostId);
+    if (!result.models.length) throw new Error(result.error ?? "没有发现可用模型");
+    return result.models;
+  }
+  async function testDraft(input: ModelProviderInput & { id?: string }) {
+    const result = await discoverModelProvider(input, hostId);
+    if (!result.models.length) throw new Error(result.error ?? `Provider 不可用${result.status ? ` · HTTP ${result.status}` : ""}`);
+    return result;
+  }
+  async function test(provider: ModelProviderSummary) {
+    setTesting(provider.id); setError(null);
+    try { const result = await testModelProvider(provider.id, hostId); setNotice(result.ok ? `连接成功 · HTTP ${result.status} · 发现 ${result.modelCount ?? 0} 个模型` : `连接失败 · ${result.error ?? `HTTP ${result.status ?? "未知"}`}`); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : "Provider 测试失败"); }
+    finally { setTesting(null); }
+  }
+
+  return <section className="settingsSection modelProviderSettings" aria-labelledby="model-provider-title">
+    <div className="settingsSectionHeader"><div><h3 id="model-provider-title">第三方模型 Provider</h3><span>按执行主机保存；API Key 只在服务端保存，浏览器只看到掩码。</span></div><button className="settingsHeaderButton" type="button" onClick={() => { setEditing(null); setOpen(true); }}>新增</button></div>
+    {error ? <div className="errorBanner settingsInlineMessage">{error}</div> : null}
+    {notice ? <div className="settingsInlineNotice" role="status">{notice}</div> : null}
+    <div className="providerCards">
+      {providers.map((provider) => <article className="providerCard" key={provider.id}>
+        <div><strong>{provider.name}</strong><small>{provider.baseUrl}</small><small>模型：{provider.models.join("、")} · Key：{provider.apiKeyMasked ?? "未配置"}</small></div>
+        <div className="providerCardActions"><button className="ghostButton" type="button" onClick={() => void test(provider)} disabled={testing === provider.id}>{testing === provider.id ? "测试中…" : "测试连接"}</button><button className="ghostButton" type="button" onClick={() => { setEditing(provider); setOpen(true); }}>编辑</button><button className="ghostButton dangerButton" type="button" onClick={() => void remove(provider)} disabled={busy}>删除</button></div>
+      </article>)}
+      {providers.length === 0 ? <div className="emptyState">尚未配置第三方 Provider。配置后可在会话内按模型切换。</div> : null}
+    </div>
+    {open ? <ModelProviderEditor initial={editing} busy={busy} onClose={() => setOpen(false)} onSubmit={save} onDiscover={discover} onTestDraft={testDraft} /> : null}
+  </section>;
+}
+
+function ModelProviderEditor({ initial, busy, onClose, onSubmit, onDiscover, onTestDraft }: { initial: ModelProviderSummary | null; busy: boolean; onClose: () => void; onSubmit: (input: ModelProviderInput & { id?: string }) => Promise<void>; onDiscover: (input: ModelProviderInput & { id?: string }) => Promise<string[]>; onTestDraft: (input: ModelProviderInput & { id?: string }) => Promise<{ models: string[]; status: number | null; error: string | null }> }) {
+  const [name, setName] = useState(initial?.name ?? "");
+  const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? "");
+  const [models, setModels] = useState(initial?.models.join(", ") ?? "");
+  const [wireApi, setWireApi] = useState<ModelProviderInput["wireApi"]>(initial?.wireApi ?? "responses");
+  const [apiKey, setApiKey] = useState("");
+  const [discovering, setDiscovering] = useState(false);
+  const [discoverError, setDiscoverError] = useState<string | null>(null);
+  const [testingDraft, setTestingDraft] = useState(false);
+  const [testMessage, setTestMessage] = useState<string | null>(null);
+  const formId = "model-provider-form";
+  return <BottomSheet title={initial ? "编辑第三方 Provider" : "新增第三方 Provider"} description="API Key 不会回传给浏览器；编辑时留空表示保留原 Key。" onClose={onClose} busy={busy} actions={<><button className="ghostButton" type="button" onClick={onClose} disabled={busy}>取消</button><button type="submit" form={formId} disabled={busy || !name.trim() || !baseUrl.trim() || !models.trim()}>{busy ? "保存中…" : "保存配置"}</button></>}>
+    <form id={formId} className="hostForm" onSubmit={(event) => { event.preventDefault(); void onSubmit({ ...(initial ? { id: initial.id } : {}), name, baseUrl, models: models.split(",").map((item) => item.trim()).filter(Boolean), wireApi, ...(apiKey ? { apiKey } : {}) }); }}>
+      <label className="sheetField">Provider 名称<input value={name} onChange={(event) => setName(event.target.value)} placeholder="例如：OpenRouter" maxLength={80} /></label>
+      <label className="sheetField">API Base URL<input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://api.example.com/v1" autoCapitalize="none" spellCheck={false} /></label>
+      <label className="sheetField">模型名称<input value={models} onChange={(event) => setModels(event.target.value)} placeholder="点击“自动加载模型”从 Provider 获取" autoCapitalize="none" spellCheck={false} /><div className="inlineFieldActions"><button className="ghostButton" type="button" onClick={async () => { setDiscovering(true); setDiscoverError(null); try { const discovered = await onDiscover({ ...(initial ? { id: initial.id } : {}), name, baseUrl, models: models.split(",").map((item) => item.trim()).filter(Boolean), wireApi, ...(apiKey ? { apiKey } : {}) }); setModels(discovered.join(", ")); } catch (caught) { setDiscoverError(caught instanceof Error ? caught.message : "模型加载失败"); } finally { setDiscovering(false); } }} disabled={discovering || !baseUrl.trim()}>{discovering ? "加载中…" : "自动加载模型"}</button>{discoverError ? <span className="formStatus errorText" role="alert">{discoverError}</span> : null}</div></label>
+      <label className="sheetField">协议<select value={wireApi} onChange={(event) => setWireApi(event.target.value as ModelProviderInput["wireApi"])}><option value="responses">Responses</option><option value="chat_completions">Chat Completions</option></select></label>
+      <label className="sheetField">API Key<input value={apiKey} onChange={(event) => setApiKey(event.target.value)} type="password" autoComplete="new-password" placeholder={initial?.apiKeyMasked ? `已配置：${initial.apiKeyMasked}（留空保留）` : "sk-…"} /><div className="inlineFieldActions"><button className="ghostButton" type="button" onClick={async () => { setTestingDraft(true); setTestMessage(null); try { const result = await onTestDraft({ ...(initial ? { id: initial.id } : {}), name, baseUrl, models: models.split(",").map((item) => item.trim()).filter(Boolean), wireApi, ...(apiKey ? { apiKey } : {}) }); setTestMessage(`Provider 可用 · HTTP ${result.status ?? "成功"} · 发现 ${result.models.length} 个模型`); } catch (caught) { setTestMessage(caught instanceof Error ? caught.message : "Provider 测试失败"); } finally { setTestingDraft(false); } }} disabled={testingDraft || !baseUrl.trim()}>{testingDraft ? "测试中…" : "测试 Provider"}</button>{testMessage ? <span className={`formStatus ${testMessage.startsWith("Provider 可用") ? "" : "errorText"}`} role="status">{testMessage}</span> : null}</div></label>
+    </form>
+  </BottomSheet>;
 }
 
 function SettingsPage({
@@ -2245,7 +2480,9 @@ function SettingsPage({
   onReloadRuntime,
   onReconnectHost,
   onOpenHosts,
-  onOpenMembers
+  onOpenMembers,
+  activeHostId,
+  onResponseParsersChanged
 }: {
   user: UserIdentity;
   config: PublicConfig | null;
@@ -2262,6 +2499,8 @@ function SettingsPage({
   onReconnectHost: (hostId: string) => Promise<void>;
   onOpenHosts: () => void;
   onOpenMembers: () => void;
+  activeHostId?: string;
+  onResponseParsersChanged: (parsers: ResponseParserConfig[]) => void;
 }) {
   const appServer = health?.appServer ?? config?.appServer ?? null;
   const cliAvailable = health?.codexCli.available ?? Boolean(config?.codexCliVersion);
@@ -2283,6 +2522,8 @@ function SettingsPage({
         <div><strong>{user.displayName}</strong><small>主账号 · {config?.hosts?.length ?? 1} 台执行主机</small></div>
       </section>
       <DeviceSettings publicKey={config?.pushPublicKey} />
+      <ModelProviderSettings hostId={activeHostId} />
+      <ResponseParserSettings onChanged={onResponseParsersChanged} />
       <section className={`healthOverview ${statusClass}`} aria-label="系统健康状态">
         <div>
           <p>系统健康</p>
@@ -2701,6 +2942,7 @@ function SessionDetailPanel({
   liveMessages,
   liveErrors,
   liveTimeline,
+  responseParsers,
   modelState,
   updatingModel,
   isChild,
@@ -2734,6 +2976,7 @@ function SessionDetailPanel({
   liveMessages: LiveMessage[];
   liveErrors: LiveErrorNotice[];
   liveTimeline: LiveTimelineEntry[];
+  responseParsers: ResponseParserConfig[];
   modelState: SessionModelState;
   updatingModel: boolean;
   isChild: boolean;
@@ -2940,6 +3183,7 @@ function SessionDetailPanel({
               liveCommands={liveCommands}
               liveErrors={liveErrors}
               liveTimeline={visibleLiveTimeline}
+              responseParsers={responseParsers}
               onChooseModel={onOpenModelPicker}
               onRetry={onOpenRetry}
               branchingMode={branchingMode}
@@ -2956,6 +3200,7 @@ function SessionDetailPanel({
               liveCommands={liveCommands}
               liveErrors={liveErrors}
               liveTimeline={visibleLiveTimeline}
+              responseParsers={responseParsers}
               onChooseModel={onOpenModelPicker}
               onRetry={onOpenRetry}
               branchingMode={branchingMode}
@@ -3496,6 +3741,7 @@ function SessionTimeline({
   liveCommands,
   liveErrors,
   liveTimeline,
+  responseParsers,
   onChooseModel,
   onRetry,
   branchingMode,
@@ -3511,6 +3757,7 @@ function SessionTimeline({
   liveCommands: LiveCommand[];
   liveErrors: LiveErrorNotice[];
   liveTimeline: LiveTimelineEntry[];
+  responseParsers: ResponseParserConfig[];
   onChooseModel: (retryContext: RetryContext | null) => void;
   onRetry: (context: RetryContext) => void;
   branchingMode: SessionBranchMode | null;
@@ -3545,7 +3792,7 @@ function SessionTimeline({
         <summary>查看 {commentaryItems.length} 条过程消息</summary>
         <div className="commentaryItems">
           {commentaryItems.map((item) => (
-            <TurnItemView item={item} key={item.id} />
+            <TurnItemView item={item} responseParsers={responseParsers} key={item.id} />
           ))}
         </div>
       </details>
@@ -3562,7 +3809,7 @@ function SessionTimeline({
           {visibleItems.map((item) => (
             <Fragment key={item.id}>
               {item === turn.items[finalAnswerIndex] ? commentaryDetails : null}
-              <TurnItemView item={item} />
+              <TurnItemView item={item} responseParsers={responseParsers} />
             </Fragment>
           ))}
         </div>
@@ -3588,7 +3835,7 @@ function SessionTimeline({
             </span>
             {message.role === "agent" && message.text ? <CopyTextControl text={message.text} label="复制回复" ariaLabel="复制 Codex 回复" className="messageCopyControl" /> : null}
           </div>
-          <div className="messageBody"><MarkdownContent text={visibleMessageText || "..."} /></div>
+          <div className="messageBody"><ResponseContent text={visibleMessageText || "..."} parsers={responseParsers} /></div>
         </article>
       );
     }
@@ -3630,17 +3877,19 @@ function SessionTimeline({
 
 function TurnItemView({
   item,
+  responseParsers,
 }: {
   item: SessionTurnItem;
+  responseParsers: ResponseParserConfig[];
 }) {
   switch (item.type) {
     case "user_message":
       {
       const replies = parseQuestionReplies(item.text);
-      return <MessageItem role="user" label="用户" text={replies.length ? replies.map(reply => `${reply.question}\n\n${reply.answer}`).join("\n\n") : stripAmbientBrowserContext(item.text)} />;
+      return <MessageItem role="user" label="用户" text={replies.length ? replies.map(reply => `${reply.question}\n\n${reply.answer}`).join("\n\n") : stripAmbientBrowserContext(item.text)} responseParsers={responseParsers} />;
       }
     case "agent_message":
-      return <MessageItem role="agent" label="Codex" text={item.text || item.questions?.map(question => question.title).join("\n\n") || ""} />;
+      return <MessageItem role="agent" label="Codex" text={item.text || item.questions?.map(question => question.title).join("\n\n") || ""} responseParsers={responseParsers} />;
     case "file_change":
       return null;
     case "context_compaction":
@@ -3655,10 +3904,12 @@ function MessageItem({
   role,
   label,
   text,
+  responseParsers,
 }: {
   role: "user" | "agent";
   label: string;
   text: string;
+  responseParsers: ResponseParserConfig[];
 }) {
   return (
     <article className={`messageItem ${role}`}>
@@ -3667,10 +3918,113 @@ function MessageItem({
         {role === "agent" && text ? <CopyTextControl text={text} label="复制回复" ariaLabel="复制 Codex 回复" className="messageCopyControl" /> : null}
       </div>
       <div className="messageBody">
-        <MarkdownContent text={text || "无内容"} />
+        <ResponseContent text={text || "无内容"} parsers={responseParsers} />
       </div>
     </article>
   );
+}
+
+
+function ResponseContent({ text, parsers }: { text: string; parsers: ResponseParserConfig[] }) {
+  const parsed = parseResponseText(text, parsers);
+  if (!parsed) return <MarkdownContent text={text} />;
+  return <ParsedResponseCard parsed={parsed} />;
+}
+
+function ParsedResponseCard({ parsed }: { parsed: ParsedResponse }) {
+  const visibleFields = parsed.fields.filter(field => field.value.trim());
+  return (
+    <section className="parsedResponseCard" aria-label={parsed.parser.title ?? parsed.parser.name}>
+      <header className="parsedResponseHeader">
+        <strong>{parsed.parser.title ?? parsed.parser.name}</strong>
+        <span>{parsed.parser.name}</span>
+      </header>
+      <dl className="parsedResponseFields">
+        {visibleFields.map(field => (
+          <div className={`parsedResponseField parsedResponseField-${field.render}`} key={field.tag}>
+            <dt>{field.label}</dt>
+            <dd>{field.render === "badge" ? <span className="parsedResponseBadge">{field.value}</span> : field.render === "multiline" ? <span className="parsedResponseMultiline">{field.value}</span> : field.render === "datetime" ? <time>{formatParserDate(field.value)}</time> : <span>{field.value}</span>}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function formatParserDate(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : formatDateTime(date.toISOString());
+}
+
+function ResponseParserSettings({ onChanged }: { onChanged: (parsers: ResponseParserConfig[]) => void }) {
+  const [parsers, setParsers] = useState<ResponseParserConfig[]>([]);
+  const [editing, setEditing] = useState<ResponseParserConfig | null>(null);
+  const [raw, setRaw] = useState("");
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function load() {
+    try {
+      const response = await getResponseParsers();
+      setParsers(response.parsers);
+      onChanged(response.parsers);
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "回复解析器加载失败"); }
+  }
+  useEffect(() => { void load(); }, []);
+
+  function openEditor(parser: ResponseParserConfig | null) {
+    setEditing(parser?.builtin ? null : parser);
+    setError(null);
+    setRaw(JSON.stringify(parser ? { ...(parser.builtin ? {} : { id: parser.id }), name: parser.name, enabled: parser.enabled, format: parser.format, rootTag: parser.rootTag, title: parser.title, fields: parser.fields } : {
+      name: "自定义 XML 回报",
+      enabled: true,
+      format: "xml",
+      rootTag: "heartbeat",
+      title: "自定义回报",
+      fields: [{ tag: "message", label: "消息", render: "multiline", required: true }]
+    }, null, 2).replace(/\n  "id": undefined,?/, ""));
+    setOpen(true);
+  }
+
+  async function save() {
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (editing?.builtin) throw new Error("内置解析器不能编辑，请复制 JSON 后新增自定义解析器");
+      const response = await saveResponseParser(parsed as Parameters<typeof saveResponseParser>[0]);
+      setOpen(false);
+      setNotice("回复解析器已保存，新的消息会立即按配置渲染。");
+      const next = await getResponseParsers();
+      setParsers(next.parsers); onChanged(next.parsers);
+      void response;
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "回复解析器 JSON 无效"); }
+    finally { setBusy(false); }
+  }
+
+  async function remove(parser: ResponseParserConfig) {
+    if (parser.builtin || !window.confirm(`确认删除 ${parser.name}？`)) return;
+    setBusy(true); setError(null);
+    try { await deleteResponseParser(parser.id); const next = await getResponseParsers(); setParsers(next.parsers); onChanged(next.parsers); setNotice("回复解析器已删除"); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : "回复解析器删除失败"); }
+    finally { setBusy(false); }
+  }
+
+  return <section className="settingsSection responseParserSettings" aria-labelledby="response-parser-title">
+    <div className="settingsSectionHeader"><div><h3 id="response-parser-title">回复解析扩展</h3><span>无需发布前端版本，使用安全的 JSON 规则解析 XML 回报；未匹配内容继续按 Markdown 展示。</span></div><button className="settingsHeaderButton" type="button" onClick={() => openEditor(null)}>新增规则</button></div>
+    {error ? <div className="errorBanner settingsInlineMessage">{error}</div> : null}
+    {notice ? <div className="settingsInlineNotice" role="status">{notice}</div> : null}
+    <div className="providerCards responseParserCards">
+      {parsers.map(parser => <article className="providerCard responseParserCard" key={parser.id}><div><strong>{parser.name}{parser.builtin ? " · 内置" : ""}</strong><small>根节点：&lt;{parser.rootTag}&gt; · 字段：{parser.fields.map(field => field.label).join("、")}</small></div><div className="providerCardActions">{parser.builtin ? <button className="ghostButton" type="button" onClick={() => openEditor(parser)}>复制为自定义</button> : <><button className="ghostButton" type="button" onClick={() => openEditor(parser)}>编辑 JSON</button><button className="ghostButton dangerButton" type="button" onClick={() => void remove(parser)} disabled={busy}>删除</button></>}</div></article>)}
+      {parsers.length === 0 ? <div className="emptyState">尚未加载回复解析规则。</div> : null}
+    </div>
+    {open ? <BottomSheet title={editing ? "编辑回复解析 JSON" : "新增回复解析规则"} description="只允许声明式 XML 规则，不执行任意 JavaScript。保存后无需发布版本即可生效。" onClose={() => setOpen(false)} busy={busy} actions={<><button className="ghostButton" type="button" onClick={() => setOpen(false)} disabled={busy}>取消</button><button type="button" onClick={() => void save()} disabled={busy || !raw.trim()}>{busy ? "保存中…" : "保存规则"}</button></>}>
+      <textarea className="parserJsonEditor" value={raw} onChange={event => setRaw(event.target.value)} spellCheck={false} aria-label="回复解析器 JSON" rows={18} />
+      {error ? <p className="errorText" role="alert">{error}</p> : null}
+      <p className="hostFormHint">字段 render 可使用 text、badge、datetime、multiline；required 默认为 true。示例根节点为 heartbeat，字段可配置 automationid、decision、message。</p>
+    </BottomSheet> : null}
+  </section>;
 }
 
 function CreateSessionDialog({ host, workspaces, loadingDirectories, initialWorkspace, submitting, error, onClose, onSubmit }: { host: HostSummary | null; loadingDirectories: boolean; workspaces: string[]; initialWorkspace: string; submitting: boolean; error: string | null; onClose: () => void; onSubmit: (workspace: string) => Promise<void> }) {
@@ -4092,6 +4446,8 @@ function SessionBrowser({
   onSelect,
   mode,
   onModeChange,
+  archive,
+  onArchiveChange,
   onMetadataSaved,
   onCreateSession,
   creatingSessionWorkspace,
@@ -4116,6 +4472,8 @@ function SessionBrowser({
   onSelect: (session: SessionSummary) => void;
   mode: SessionListMode;
   onModeChange: (mode: SessionListMode) => void;
+  archive: SessionArchiveFilter;
+  onArchiveChange: (filter: SessionArchiveFilter) => void;
   onMetadataSaved: (session: SessionSummary) => void;
   onCreateSession?: (workspace: string) => Promise<void>;
   creatingSessionWorkspace?: string | null;
@@ -4170,6 +4528,11 @@ function SessionBrowser({
           <button key={value} className={mode === value ? "active" : ""} type="button" role="tab" aria-selected={mode === value} onClick={() => onModeChange(value)}>{label}</button>
         ))}
         </div>
+        <div className="sessionArchiveTabs" role="tablist" aria-label="会话状态过滤">
+          {([["all", "全部"], ["active", "未归档"], ["archived", "已归档"]] as const).map(([value, label]) => (
+            <button key={value} className={archive === value ? "active" : ""} type="button" role="tab" aria-selected={archive === value} onClick={() => onArchiveChange(value)}>{label}</button>
+          ))}
+        </div>
       </div>
       {mode === "task" ? taskPanel : null}
       {!showHeading ? createButton : null}
@@ -4223,6 +4586,8 @@ function MobileSessionDrawer({
   onSelect,
   mode,
   onModeChange,
+  archive,
+  onArchiveChange,
   onMetadataSaved,
   onCreateSession,
   creatingSessionWorkspace,
@@ -4252,6 +4617,8 @@ function MobileSessionDrawer({
   onSelect: (session: SessionSummary) => void;
   mode: SessionListMode;
   onModeChange: (mode: SessionListMode) => void;
+  archive: SessionArchiveFilter;
+  onArchiveChange: (filter: SessionArchiveFilter) => void;
   onMetadataSaved: (session: SessionSummary) => void;
   onCreateSession?: (workspace: string) => Promise<void>;
   creatingSessionWorkspace?: string | null;
@@ -4300,6 +4667,8 @@ function MobileSessionDrawer({
           onSelect={onSelect}
           mode={mode}
           onModeChange={onModeChange}
+          archive={archive}
+          onArchiveChange={onArchiveChange}
           onMetadataSaved={onMetadataSaved}
           onCreateSession={onCreateSession}
           creatingSessionWorkspace={creatingSessionWorkspace}
@@ -4789,6 +5158,7 @@ function emptyModelState(): SessionModelState {
   return {
     mode: "follow_session",
     preferredModel: null,
+    preferredModelProvider: null,
     preferredReasoningEffort: null,
     updatedAt: null,
     actualModel: null,

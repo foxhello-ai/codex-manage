@@ -9,6 +9,7 @@ export const DEFAULT_OWNER_EMAIL = "jamie@local";
 export const CHATGPT_BUNDLED_CODEX_CLI_PATH = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
 
 type AppServerTransport = "local" | "ssh";
+export type SshAuthMethod = "config" | "password" | "private_key";
 
 export type AppHostConfig = {
   id: string;
@@ -16,7 +17,14 @@ export type AppHostConfig = {
   transport: AppServerTransport;
   codexCliPath: string;
   sshAlias?: string;
+  sshHost?: string;
+  sshPort?: number;
+  sshUser?: string;
+  sshAuthMethod?: SshAuthMethod;
+  sshPassword?: string;
+  sshPrivateKey?: string;
   sshPath?: string;
+  sshPassPath?: string;
   remoteCodexCliPath?: string;
   expectedCodexCliVersion?: string;
   sessionsDir?: string;
@@ -35,11 +43,20 @@ type AppConfig = {
   codexCliPath: string;
   appServerTransport?: AppServerTransport;
   sshAlias?: string;
+  sshHost?: string;
+  sshPort?: number;
+  sshUser?: string;
+  sshAuthMethod?: SshAuthMethod;
+  sshPassword?: string;
+  sshPrivateKey?: string;
   sshPath?: string;
+  sshPassPath?: string;
   remoteCodexCliPath?: string;
   expectedCodexCliVersion?: string;
   sessionsDir: string;
   metadataFile: string;
+  modelProviderFile?: string;
+  hostStoreFile?: string;
   collaborationFile?: string;
   clientDir: string;
   hosts?: AppHostConfig[];
@@ -94,25 +111,42 @@ export function loadConfig(): AppConfig {
     throw new Error("CODEX_MANAGE_TRANSPORT must be local or ssh");
   }
   const sshAlias = process.env.CODEX_MANAGE_SSH_ALIAS?.trim() || undefined;
-  if (appServerTransport === "ssh" && !sshAlias) {
-    throw new Error("Set CODEX_MANAGE_SSH_ALIAS when CODEX_MANAGE_TRANSPORT=ssh");
+  const sshHost = process.env.CODEX_MANAGE_SSH_HOST?.trim() || undefined;
+  const sshPort = process.env.CODEX_MANAGE_SSH_PORT?.trim() ? readPort(process.env.CODEX_MANAGE_SSH_PORT, 22) : undefined;
+  const sshUser = process.env.CODEX_MANAGE_SSH_USER?.trim() || undefined;
+  const sshPassword = process.env.CODEX_MANAGE_SSH_PASSWORD || undefined;
+  const sshPrivateKey = process.env.CODEX_MANAGE_SSH_PRIVATE_KEY || undefined;
+  const sshAuthMethod = (process.env.CODEX_MANAGE_SSH_AUTH?.trim().toLowerCase() || (sshPrivateKey ? "private_key" : sshPassword ? "password" : "config")) as SshAuthMethod;
+  if (!["config", "password", "private_key"].includes(sshAuthMethod)) throw new Error("CODEX_MANAGE_SSH_AUTH must be config, password or private_key");
+  if (appServerTransport === "ssh" && !sshAlias && !sshHost) {
+    throw new Error("Set CODEX_MANAGE_SSH_ALIAS or CODEX_MANAGE_SSH_HOST when CODEX_MANAGE_TRANSPORT=ssh");
   }
   const sshPath = process.env.CODEX_MANAGE_SSH_PATH?.trim() || "ssh";
+  const sshPassPath = process.env.CODEX_MANAGE_SSHPASS_PATH?.trim() || "sshpass";
   const remoteCodexCliPath = process.env.CODEX_MANAGE_REMOTE_CODEX_PATH?.trim() || "codex";
   const codexCliPath = process.env.CODEX_CLI_PATH?.trim() || getDefaultCodexCliPath();
   const defaultHostId = process.env.CODEX_MANAGE_DEFAULT_HOST_ID?.trim()
     || (appServerTransport === "ssh" ? sshAlias ?? "remote" : "local");
+  const metadataFile = expandHome(process.env.CODEX_MANAGE_METADATA_FILE ?? join(process.cwd(), ".codex-manage/session-metadata.json"));
+  const hostStoreFile = expandHome(process.env.CODEX_MANAGE_HOSTS_FILE ?? `${metadataFile}.hosts.json`);
   const hosts = parseHostConfigs(process.env.CODEX_MANAGE_HOSTS, {
     id: defaultHostId,
     name: appServerTransport === "ssh" ? sshAlias ?? "远程主机" : "本机",
     transport: appServerTransport,
     codexCliPath,
     sshAlias,
+    sshHost,
+    sshPort,
+    sshUser,
+    sshAuthMethod,
+    sshPassword,
+    sshPrivateKey,
     sshPath,
+    sshPassPath,
     remoteCodexCliPath,
     expectedCodexCliVersion,
     sessionsDir: expandHome(process.env.CODEX_SESSIONS_DIR ?? "~/.codex/sessions"),
-    metadataFile: expandHome(process.env.CODEX_MANAGE_METADATA_FILE ?? join(process.cwd(), ".codex-manage/session-metadata.json"))
+    metadataFile
   }, defaultHostId);
   if (hosts.some(({ id }) => id.length > 120 || id === "." || id === ".." || /[\/\\]/.test(id))) {
     throw new Error("Host ids must be valid single URL segments of at most 120 characters");
@@ -131,13 +165,21 @@ export function loadConfig(): AppConfig {
     codexCliPath,
     appServerTransport,
     sshAlias,
+    sshHost,
+    sshPort,
+    sshUser,
+    sshAuthMethod,
+    sshPassword,
+    sshPrivateKey,
     sshPath,
+    sshPassPath,
     remoteCodexCliPath,
     expectedCodexCliVersion,
     autoReleaseEnabled: process.env.CODEX_MANAGE_AUTO_RELEASE !== "0",
     desktopQueueEnabled: process.env.CODEX_MANAGE_DESKTOP_QUEUE !== "0",
     sessionsDir: expandHome(process.env.CODEX_SESSIONS_DIR ?? "~/.codex/sessions"),
-    metadataFile: expandHome(process.env.CODEX_MANAGE_METADATA_FILE ?? join(process.cwd(), ".codex-manage/session-metadata.json")),
+    metadataFile,
+    hostStoreFile,
     collaborationFile: expandHome(process.env.CODEX_MANAGE_COLLABORATION_FILE ?? join(process.cwd(), ".codex-manage/collaboration.json")),
     clientDir: expandHome(process.env.CODEX_WEB_CLIENT_DIR ?? join(process.cwd(), "dist/client")),
     hosts,
@@ -172,13 +214,22 @@ function parseHostConfigs(raw: string | undefined, fallback: AppHostConfig, defa
       transport,
       codexCliPath: readHostString(item.codexCliPath) ?? (transport === "local" ? fallback.codexCliPath : fallback.remoteCodexCliPath ?? "codex"),
       sshAlias: readHostString(item.sshAlias),
+      sshHost: readHostString(item.sshHost),
+      sshPort: readHostNumber(item.sshPort) ?? fallback.sshPort,
+      sshUser: readHostString(item.sshUser),
+      sshAuthMethod: readSshAuthMethod(item.sshAuthMethod) ?? fallback.sshAuthMethod,
+      sshPassword: readHostString(item.sshPassword),
+      sshPrivateKey: readHostString(item.sshPrivateKey),
       sshPath: readHostString(item.sshPath) ?? fallback.sshPath,
+      sshPassPath: readHostString(item.sshPassPath) ?? fallback.sshPassPath,
       remoteCodexCliPath: readHostString(item.remoteCodexCliPath) ?? fallback.remoteCodexCliPath,
       expectedCodexCliVersion: readHostString(item.expectedCodexCliVersion) ?? fallback.expectedCodexCliVersion,
       sessionsDir: readHostString(item.sessionsDir) ? expandHome(readHostString(item.sessionsDir)!) : fallback.sessionsDir,
       metadataFile: readHostString(item.metadataFile) ? expandHome(readHostString(item.metadataFile)!) : undefined
     };
-    if (transport === "ssh" && !host.sshAlias) throw new Error(`SSH host ${id} requires sshAlias`);
+    if (transport === "ssh" && !host.sshAlias && !host.sshHost) throw new Error(`SSH host ${id} requires sshAlias or sshHost`);
+    if (host.sshAuthMethod === "password" && !host.sshPassword) throw new Error(`SSH host ${id} requires sshPassword`);
+    if (host.sshAuthMethod === "private_key" && !host.sshPrivateKey) throw new Error(`SSH host ${id} requires sshPrivateKey`);
     return host;
   });
   const ids = new Set<string>();
@@ -192,4 +243,13 @@ function parseHostConfigs(raw: string | undefined, fallback: AppHostConfig, defa
 
 function readHostString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function readHostNumber(value: unknown): number | undefined {
+  const parsed = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  return Number.isInteger(parsed) && parsed > 0 && parsed <= 65535 ? parsed : undefined;
+}
+
+function readSshAuthMethod(value: unknown): SshAuthMethod | undefined {
+  return value === "config" || value === "password" || value === "private_key" ? value : undefined;
 }

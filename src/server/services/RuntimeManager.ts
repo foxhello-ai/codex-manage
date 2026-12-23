@@ -71,13 +71,14 @@ type SettingsWaiterResult = "matched" | "mismatch" | "timeout";
 
 type SettingsWaiter = {
   expectedModel: string;
+  expectedProvider: string | null;
   expectedEffort: string | null;
   timedOut: boolean;
   resolve: (result: SettingsWaiterResult) => void;
   timer: NodeJS.Timeout;
 };
 
-type TimedOutModelConfirmation = Pick<SettingsWaiter, "expectedModel" | "expectedEffort">;
+type TimedOutModelConfirmation = Pick<SettingsWaiter, "expectedModel" | "expectedProvider" | "expectedEffort">;
 
 type CompactionWaiter = {
   resolve: () => void;
@@ -229,6 +230,7 @@ export class RuntimeManager {
           ...emptyModelState(),
           mode: "override" as const,
           preferredModel: override.model,
+          preferredModelProvider: override.modelProvider ?? null,
           preferredReasoningEffort: override.reasoningEffort,
           updatedAt: new Date().toISOString()
         }
@@ -247,7 +249,8 @@ export class RuntimeManager {
       const params = {
         threadId,
         ...(permissionMode === "full_access" ? { sandbox: "danger-full-access", approvalPolicy: "never" } : {}),
-        ...(override?.mode === "override" && override.model ? { model: override.model } : {})
+        ...(override?.mode === "override" && override.model ? { model: override.model } : {}),
+        ...(override?.mode === "override" && override.modelProvider ? { modelProvider: override.modelProvider } : {})
       };
       let response: Record<string, unknown>;
       try {
@@ -268,8 +271,8 @@ export class RuntimeManager {
       this.externalThreads.delete(threadId);
       this.leases.set(threadId, { leaseStatus: "owned", leaseReason: null });
       const thread = asRecord(response.thread);
-      const actualModel = readString(response.model) ?? readString(thread.model) ?? override?.model ?? current?.model ?? null;
-      const actualModelProvider =
+      let actualModel = readString(response.model) ?? readString(thread.model) ?? override?.model ?? current?.model ?? null;
+      let actualModelProvider =
         readString(response.modelProvider)
         ?? readString(thread.modelProvider)
         ?? current?.modelProvider
@@ -280,19 +283,25 @@ export class RuntimeManager {
         ?? current?.reasoningEffort
         ?? null;
 
-      if (override?.mode === "override" && override.reasoningEffort) {
+      if (override?.mode === "override" && (override.model || override.reasoningEffort)) {
         await this.requestWithWriterLockRetry(() => this.appServer.request("thread/settings/update", {
           threadId,
-          effort: override.reasoningEffort
+          ...(override.model ? { model: override.model } : {}),
+          ...(override.modelProvider ? { modelProvider: override.modelProvider } : {}),
+          ...(override.reasoningEffort ? { effort: override.reasoningEffort } : {})
         }));
-        actualEffort = override.reasoningEffort;
+        actualModel = override.model ?? actualModel;
+        actualModelProvider = override.modelProvider ?? actualModelProvider;
+        actualEffort = override.reasoningEffort ?? actualEffort;
       }
 
       if (options.permissionMode === "default") {
         await this.requestWithWriterLockRetry(() => this.appServer.request("thread/settings/update", buildPermissionSettings(threadId, "default")));
       }
 
-      const applied = selection.mode === "override" ? selection.preferredModel === actualModel : false;
+      const applied = selection.mode === "override"
+        ? selection.preferredModel === actualModel && (selection.preferredModelProvider ?? null) === (actualModelProvider ?? null)
+        : false;
       this.setRuntime(threadId, {
         status: thread.status ? mapRuntimeStatus(asRecord(thread.status)) : "waiting_input",
         activeTurnId: readString(asRecord((Array.isArray(thread.turns) ? thread.turns : []).find(value => asRecord(value).status === "inProgress")).id),
@@ -346,6 +355,7 @@ export class RuntimeManager {
         && current.reasoningEffort === selection.reasoningEffort
         && current.modelSelection.mode === "override"
         && current.modelSelection.preferredModel === selection.model
+        && (current.modelSelection.preferredModelProvider ?? null) === (selection.modelProvider ?? null)
       ) {
         return this.snapshot(threadId);
       }
@@ -359,6 +369,7 @@ export class RuntimeManager {
           ...current.modelSelection,
           mode: "override",
           preferredModel: selection.model,
+          preferredModelProvider: selection.modelProvider ?? null,
           preferredReasoningEffort: selection.reasoningEffort,
           applied: false,
           confirmationPending: false,
@@ -373,12 +384,13 @@ export class RuntimeManager {
         changedAt: requestedAt
       });
 
-      const confirmation = this.createSettingsWaiter(threadId, selection.model, selection.reasoningEffort);
+      const confirmation = this.createSettingsWaiter(threadId, selection.model, selection.modelProvider ?? null, selection.reasoningEffort);
 
       try {
         await this.requestWithWriterLockRetry(() => this.appServer.request("thread/settings/update", {
           threadId,
           model: selection.model,
+          ...(selection.modelProvider ? { modelProvider: selection.modelProvider } : {}),
           ...(selection.reasoningEffort ? { effort: selection.reasoningEffort } : {})
         }));
         if (this.runtimes.get(threadId)?.modelChangeStatus === "pending") {
@@ -538,6 +550,7 @@ export class RuntimeManager {
         threadId,
         input,
         ...(override?.mode === "override" && override.model ? { model: override.model } : {}),
+        ...(override?.mode === "override" && override.modelProvider ? { modelProvider: override.modelProvider } : {}),
         ...(override?.mode === "override" && override.reasoningEffort ? { effort: override.reasoningEffort } : {})
       })));
       const turn = asRecord(response.turn);
@@ -725,11 +738,12 @@ export class RuntimeManager {
     return { approval, runtime: this.runtimes.has(threadId) ? this.snapshot(threadId) : null };
   }
 
-  private createSettingsWaiter(threadId: string, expectedModel: string, expectedEffort: string | null): Promise<SettingsWaiterResult> {
+  private createSettingsWaiter(threadId: string, expectedModel: string, expectedProvider: string | null, expectedEffort: string | null): Promise<SettingsWaiterResult> {
     this.cancelSettingsWaiter(threadId);
     return new Promise((resolve) => {
       const waiter: SettingsWaiter = {
         expectedModel,
+        expectedProvider,
         expectedEffort,
         timedOut: false,
         resolve,
@@ -737,6 +751,7 @@ export class RuntimeManager {
           this.settingsWaiters.delete(threadId);
           this.timedOutModelConfirmations.set(threadId, {
             expectedModel: waiter.expectedModel,
+            expectedProvider: waiter.expectedProvider,
             expectedEffort: waiter.expectedEffort
           });
           waiter.timedOut = true;
@@ -785,11 +800,13 @@ export class RuntimeManager {
     const mismatch = Boolean(
       confirmation
       && ((actualModel && actualModel !== confirmation.expectedModel)
+        || (confirmation.expectedProvider && actualModelProvider && actualModelProvider !== confirmation.expectedProvider)
         || (confirmation.expectedEffort && actualEffort && actualEffort !== confirmation.expectedEffort))
     );
     const matched = Boolean(
       confirmation
       && nextModel === confirmation.expectedModel
+      && (!confirmation.expectedProvider || nextProvider === confirmation.expectedProvider)
       && (!confirmation.expectedEffort || nextEffort === confirmation.expectedEffort)
     );
 
@@ -1145,6 +1162,7 @@ function emptyModelState(): SessionModelState {
   return {
     mode: "follow_session",
     preferredModel: null,
+    preferredModelProvider: null,
     preferredReasoningEffort: null,
     actualModel: null,
     actualModelProvider: null,

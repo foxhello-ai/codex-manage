@@ -22,6 +22,7 @@ function modelState(actualModel: string | null): SessionModelState {
   return {
     mode: "follow_session",
     preferredModel: null,
+    preferredModelProvider: null,
     preferredReasoningEffort: null,
     updatedAt: null,
     actualModel,

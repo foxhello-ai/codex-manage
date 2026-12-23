@@ -173,7 +173,7 @@ ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30 -o Server
 
 SSH 的 stdin/stdout 直接承载 app-server 的 JSON-RPC 流，因此会话、实时事件、审批和恢复仍由远程 `codex app-server` 处理。远程主机必须由同一个 SSH 用户安装并登录 Codex CLI，并准备项目目录和项目工具链；Codex Manage 不会上传 SSH 私钥或远程 Codex 凭证。
 
-当前版本支持在一个 Codex Manage 实例中配置多个 host。每个 host 拥有独立的 app-server、RuntimeManager、会话元数据、模型目录、审批和 WebSocket 事件流；浏览器只能选择服务端预配置的 host，不能动态传入任意 SSH alias 或命令。
+当前版本支持在一个 Codex Manage 实例中配置多个 host。每个 host 拥有独立的 app-server、RuntimeManager、会话元数据、模型目录、审批和 WebSocket 事件流。主用户进入“设置和诊断 → 主机 → 主机管理”后可以点击“新增主机”，既可以从运行服务端的 `~/.ssh/config` 选择 SSH alias，也可以手工填写主机、端口、用户名以及密码或私钥；新增配置会保存到管理台数据目录并立即启动连接。浏览器不能传入任意 shell 命令，凭据只由服务端保存和使用。密码认证需要服务端安装 `sshpass`，私钥认证使用服务端临时受限文件。
 
 多主机配置使用 JSON 环境变量：
 

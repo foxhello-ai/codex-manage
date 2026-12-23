@@ -8,11 +8,32 @@ import { resolveAuthUser } from "../auth/session";
 import { sendError } from "../httpErrors";
 import { ModelDomainError, sanitizeModelError } from "../modelErrors";
 import type { CollaborationStore } from "../services/CollaborationStore";
-import type { HostRuntimeContext, HostRuntimeRegistry } from "../services/HostRuntimeRegistry";
+import type { CreateHostInput, HostRuntimeContext, HostRuntimeRegistry, SshConnectionInput } from "../services/HostRuntimeRegistry";
 import type { SessionPermissionMode, SessionSummary, SessionBranchMode, UserIdentity } from "../../shared/models";
 import { stripAmbientBrowserContext } from "../../shared/messageText";
 
 const HostParams = z.object({ hostId: z.string().trim().min(1).max(120) });
+const CreateHostBody = z.object({
+  name: z.string().trim().min(1).max(120),
+  sshAlias: z.string().trim().regex(/^[A-Za-z0-9_.@:-]+$/).max(255).optional(),
+  sshHost: z.string().trim().regex(/^[A-Za-z0-9_.:\[\]-]+$/).max(255).optional(),
+  sshPort: z.number().int().min(1).max(65535).optional(),
+  sshUser: z.string().trim().regex(/^[A-Za-z0-9_.@-]+$/).max(255).optional(),
+  sshAuthMethod: z.enum(["config", "password", "private_key"]).optional(),
+  sshPassword: z.string().max(4096).optional(),
+  sshPrivateKey: z.string().max(20000).optional(),
+  remoteCodexCliPath: z.string().trim().regex(/^[A-Za-z0-9_./:+-]+$/).max(255).optional()
+}).refine((body) => Boolean(body.sshAlias || body.sshHost), "SSH alias 或主机地址至少填写一个");
+const SshConnectionBody = z.object({
+  sshAlias: z.string().trim().regex(/^[A-Za-z0-9_.@:-]+$/).max(255).optional(),
+  sshHost: z.string().trim().regex(/^[A-Za-z0-9_.:\[\]-]+$/).max(255).optional(),
+  sshPort: z.number().int().min(1).max(65535).optional(),
+  sshUser: z.string().trim().regex(/^[A-Za-z0-9_.@-]+$/).max(255).optional(),
+  sshAuthMethod: z.enum(["config", "password", "private_key"]).optional(),
+  sshPassword: z.string().max(4096).optional(),
+  sshPrivateKey: z.string().max(20000).optional(),
+  remoteCodexCliPath: z.string().trim().regex(/^[A-Za-z0-9_./:+-]+$/).max(255).optional()
+}).refine((body) => Boolean(body.sshAlias || body.sshHost), "SSH alias 或主机地址至少填写一个");
 const SessionParams = HostParams.extend({ id: z.string().min(1) });
 const SessionDetailQuery = z.object({
   turns: z.union([z.literal("true"), z.literal("false"), z.boolean()]).optional(),
@@ -25,7 +46,8 @@ const ListQuery = z.object({
   paginated: z.enum(["true", "false"]).optional(),
   compact: z.enum(["true", "false"]).optional(),
   cursor: z.string().min(1).max(8192).optional(),
-  limit: z.coerce.number().int().positive().max(200).optional()
+  limit: z.coerce.number().int().positive().max(200).optional(),
+  archive: z.enum(["all", "active", "archived"]).optional()
 });
 const CreateSessionBody = z.object({ cwd: z.string().trim().min(1).max(4096) });
 const InputBody = z.object({
@@ -42,8 +64,8 @@ const ResumeBody = z.object({
 });
 const MetadataBody = z.object({ remarkTitle: z.string().max(120).nullable() });
 const ModelBody = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("follow_session"), model: z.null().optional(), reasoningEffort: z.null().optional() }),
-  z.object({ mode: z.literal("override"), model: z.string().trim().min(1).max(200), reasoningEffort: z.string().trim().min(1).max(40).nullable().optional() })
+  z.object({ mode: z.literal("follow_session"), model: z.null().optional(), modelProvider: z.null().optional(), reasoningEffort: z.null().optional() }),
+  z.object({ mode: z.literal("override"), model: z.string().trim().min(1).max(200), modelProvider: z.string().trim().min(1).max(160).nullable().optional(), reasoningEffort: z.string().trim().min(1).max(40).nullable().optional() })
 ]);
 const AttachmentBody = z.object({
   cwd: z.string().trim().min(1).max(4096), name: z.string().trim().min(1).max(255),
@@ -66,10 +88,54 @@ const ApprovalBody = z.object({
 });
 
 export function registerHostRoutes(app: FastifyInstance, registry: HostRuntimeRegistry, collaborationStore?: CollaborationStore) {
+  app.post("/api/hosts", async (request, reply) => {
+    const user = await resolveRouteUser(request, collaborationStore);
+    if (!user) return sendError(reply, 401, "UNAUTHENTICATED", "请先登录");
+    if (user.role !== "owner") return sendError(reply, 403, "OWNER_REQUIRED", "只有主用户可以新增执行主机");
+    const body = CreateHostBody.safeParse(request.body ?? {});
+    if (!body.success) return sendError(reply, 400, "INVALID_HOST_BODY", "主机信息不完整或格式不正确");
+    try {
+      const host = await registry.addHost(body.data satisfies CreateHostInput);
+      return reply.status(201).send({ host });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/已经配置/.test(message)) return sendError(reply, 409, "HOST_ALREADY_CONFIGURED", message);
+      return sendError(reply, 400, "HOST_CREATE_FAILED", message);
+    }
+  });
+
+  app.get("/api/hosts/ssh-config", async (request, reply) => {
+    const user = await resolveRouteUser(request, collaborationStore);
+    if (!user) return sendError(reply, 401, "UNAUTHENTICATED", "请先登录");
+    if (user.role !== "owner") return sendError(reply, 403, "OWNER_REQUIRED", "只有主用户可以读取 SSH 配置");
+    try { return reply.send(await registry.listSshConfig()); }
+    catch (error) { return sendError(reply, 500, "SSH_CONFIG_READ_FAILED", sanitizeModelError(error)); }
+  });
+
+  app.post("/api/hosts/test-ssh", async (request, reply) => {
+    const user = await resolveRouteUser(request, collaborationStore);
+    if (!user) return sendError(reply, 401, "UNAUTHENTICATED", "请先登录");
+    if (user.role !== "owner") return sendError(reply, 403, "OWNER_REQUIRED", "只有主用户可以测试 SSH 连接");
+    const body = SshConnectionBody.safeParse(request.body ?? {});
+    if (!body.success) return sendError(reply, 400, "INVALID_SSH_TEST_BODY", "SSH 测试参数不正确");
+    try { return reply.send(await registry.testConnection(body.data)); }
+    catch (error) { return sendError(reply, 400, "SSH_TEST_FAILED", sanitizeModelError(error)); }
+  });
+
   app.get("/api/hosts", async (request, reply) => {
     const user = await resolveRouteUser(request, collaborationStore);
     if (!user) return sendError(reply, 401, "UNAUTHENTICATED", "请先登录");
     return reply.send({ hosts: registry.snapshots(), defaultHostId: registry.getDefault().host.id });
+  });
+
+  app.post("/api/hosts/:hostId/test", async (request, reply) => {
+    const user = await resolveRouteUser(request, collaborationStore);
+    if (!user) return sendError(reply, 401, "UNAUTHENTICATED", "请先登录");
+    if (user.role !== "owner") return sendError(reply, 403, "OWNER_REQUIRED", "只有主用户可以测试主机连接");
+    const context = getContext(registry, request, reply);
+    if (!context) return;
+    try { return reply.send(await registry.testHost(context.host.id)); }
+    catch (error) { return sendError(reply, 400, "HOST_TEST_FAILED", sanitizeModelError(error)); }
   });
 
   app.get("/api/hosts/:hostId/health", async (request, reply) => {
@@ -99,7 +165,7 @@ export function registerHostRoutes(app: FastifyInstance, registry: HostRuntimeRe
     if (!context) return;
     try {
       const page = query.data.paginated === "true" && !query.data.search?.trim() && user.role === "owner"
-        ? await context.sessionService.listSessionPage({ limit: query.data.limit, cursor: query.data.cursor })
+        ? await context.sessionService.listSessionPage({ limit: query.data.limit, cursor: query.data.cursor, ...(query.data.archive ? { archive: query.data.archive } : {}) })
         : { sessions: await context.sessionService.listSessions(query.data), nextCursor: null };
       const visible = collaborationStore ? await collaborationStore.filterSessions(user.id, page.sessions) : page.sessions;
       const sessions = query.data.compact === "true" || query.data.paginated === "true"

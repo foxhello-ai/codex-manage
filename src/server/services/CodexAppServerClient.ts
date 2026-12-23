@@ -1,6 +1,8 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { delimiter, dirname, isAbsolute } from "node:path";
+import { delimiter, dirname, isAbsolute, join, basename } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { chmod, mkdir, readFile, writeFile, copyFile, symlink, mkdtemp, unlink, rm } from "node:fs/promises";
 import { createInterface, type Interface } from "node:readline";
 
 export type JsonRpcId = number | string;
@@ -56,26 +58,44 @@ export type CodexAppServerClientOptions = {
   codexCliPath: string;
   transport?: "local" | "ssh";
   sshAlias?: string;
+  sshHost?: string;
+  sshPort?: number;
+  sshUser?: string;
+  sshAuthMethod?: "config" | "password" | "private_key";
+  sshPassword?: string;
+  sshPrivateKey?: string;
   sshPath?: string;
+  sshPassPath?: string;
   remoteCodexCliPath?: string;
   spawnProcess?: typeof spawn;
   requestTimeoutMs?: number;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   threadUnloadDelaySecs?: number;
+  modelProviderConfigFile?: string;
 };
 
 export class CodexAppServerClient extends EventEmitter {
   private readonly codexCliPath: string;
   private readonly transport: "local" | "ssh";
   private readonly sshAlias: string | null;
+  private readonly sshHost: string | null;
+  private readonly sshPort: number | null;
+  private readonly sshUser: string | null;
+  private readonly sshAuthMethod: "config" | "password" | "private_key";
+  private readonly sshPassword: string | null;
+  private readonly sshPrivateKey: string | null;
   private readonly sshPath: string;
+  private readonly sshPassPath: string;
   private readonly remoteCodexCliPath: string;
+  private sshCredentialDir: string | null = null;
+  private sshIdentityFile: string | null = null;
   private readonly spawnProcess: typeof spawn;
   private readonly requestTimeoutMs: number;
   private readonly platform: NodeJS.Platform;
   private readonly env: NodeJS.ProcessEnv;
   private readonly threadUnloadDelaySecs?: number;
+  private readonly modelProviderConfigFile?: string;
   private process: ChildProcessWithoutNullStreams | null = null;
   private stdoutLines: Interface | null = null;
   private nextRequestId = 1;
@@ -96,16 +116,26 @@ export class CodexAppServerClient extends EventEmitter {
     this.codexCliPath = options.codexCliPath;
     this.transport = options.transport ?? "local";
     this.sshAlias = options.sshAlias?.trim() || null;
+    this.sshHost = options.sshHost?.trim() || null;
+    this.sshPort = options.sshPort ?? null;
+    this.sshUser = options.sshUser?.trim() || null;
+    this.sshAuthMethod = options.sshAuthMethod ?? (options.sshPrivateKey ? "private_key" : options.sshPassword ? "password" : "config");
+    this.sshPassword = options.sshPassword ?? null;
+    this.sshPrivateKey = options.sshPrivateKey ?? null;
     this.sshPath = options.sshPath?.trim() || "ssh";
+    this.sshPassPath = options.sshPassPath?.trim() || "sshpass";
     this.remoteCodexCliPath = options.remoteCodexCliPath?.trim() || "codex";
-    if (this.transport === "ssh" && !this.sshAlias) {
-      throw new Error("SSH app-server transport requires sshAlias");
+    if (this.transport === "ssh" && !this.sshAlias && !this.sshHost) {
+      throw new Error("SSH app-server transport requires sshAlias or sshHost");
     }
+    if (this.sshAuthMethod === "password" && !this.sshPassword) throw new Error("SSH password authentication requires sshPassword");
+    if (this.sshAuthMethod === "private_key" && !this.sshPrivateKey) throw new Error("SSH key authentication requires sshPrivateKey");
     this.spawnProcess = options.spawnProcess ?? spawn;
     this.requestTimeoutMs = options.requestTimeoutMs ?? 60000;
     this.platform = options.platform ?? process.platform;
     this.env = options.env ?? process.env;
     this.threadUnloadDelaySecs = options.threadUnloadDelaySecs;
+    this.modelProviderConfigFile = options.modelProviderConfigFile;
   }
 
   getSnapshot(): CodexAppServerSnapshot {
@@ -113,7 +143,7 @@ export class CodexAppServerClient extends EventEmitter {
       status: this.status,
       pid: this.process?.pid ?? null,
       transport: this.transport,
-      target: this.transport === "ssh" ? this.sshAlias : null,
+      target: this.transport === "ssh" ? (this.sshAlias ?? `${this.sshUser ? `${this.sshUser}@` : ""}${this.sshHost}`) : null,
       lastError: this.lastError,
       initialized: this.initialized,
       lastConnectedAt: this.lastConnectedAt,
@@ -135,20 +165,33 @@ export class CodexAppServerClient extends EventEmitter {
 
     let child: ChildProcessWithoutNullStreams;
     try {
+      const providerHome = this.transport === "local" ? await this.prepareProviderHome() : null;
       const remoteArgs = [this.remoteCodexCliPath, "app-server"];
       if (this.threadUnloadDelaySecs !== undefined) remoteArgs.push("-c", `thread_unload_delay_secs=${this.threadUnloadDelaySecs}`);
-      const command = this.transport === "ssh" ? this.sshPath : this.codexCliPath;
-      const args = this.transport === "ssh"
-        ? ["-T", "-o", "BatchMode=yes", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3", this.sshAlias!, ...remoteArgs]
-        : remoteArgs.slice(1);
+      const identityFile = this.transport === "ssh" && this.sshAuthMethod === "private_key" ? await this.prepareSshIdentityFile() : null;
+      const target = this.transport === "ssh" ? (this.sshAlias ?? `${this.sshUser ? `${this.sshUser}@` : ""}${this.sshHost}`) : null;
+      const sshArgs = this.transport === "ssh" ? [
+        "-T",
+        ...(this.sshAuthMethod !== "password" ? ["-o", "BatchMode=yes"] : ["-o", "PreferredAuthentications=password", "-o", "PubkeyAuthentication=no"]),
+        "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3",
+        ...(this.sshPort ? ["-p", String(this.sshPort)] : []),
+        ...(identityFile ? ["-i", identityFile] : []),
+        target!, ...remoteArgs
+      ] : [];
+      const command = this.transport === "ssh" && this.sshAuthMethod === "password" ? this.sshPassPath : this.transport === "ssh" ? this.sshPath : this.codexCliPath;
+      const args = this.transport === "ssh" && this.sshAuthMethod === "password" ? ["-e", this.sshPath, ...sshArgs] : this.transport === "ssh" ? sshArgs : remoteArgs.slice(1);
+      const childEnv = this.transport === "local" ? this.injectCodexDirectoryIntoPath() : { ...this.env };
+      if (this.transport === "ssh" && this.sshPassword) childEnv.SSHPASS = this.sshPassword;
+      if (providerHome) childEnv.CODEX_HOME = providerHome;
       child = this.spawnProcess(command, args, {
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
         shell: this.transport === "local" && this.platform === "win32" && this.codexCliPath.toLowerCase().endsWith(".cmd"),
-        env: this.transport === "local" ? this.injectCodexDirectoryIntoPath() : this.env
+        env: childEnv
       });
       this.process = child;
     } catch (error) {
+      await this.cleanupSshIdentityFile();
       this.fail(error);
       throw this.toError(error);
     }
@@ -170,6 +213,7 @@ export class CodexAppServerClient extends EventEmitter {
       this.lastDisconnectedAt = new Date().toISOString();
       this.lastError = code === 0 || code === null ? "app-server exited unexpectedly" : `app-server exited with code ${code}`;
       this.rejectAll(new Error(this.lastError ?? `app-server exited: ${signal ?? "unknown"}`));
+      void this.cleanupSshIdentityFile();
       this.emit("exit", { code, signal });
     });
 
@@ -194,6 +238,7 @@ export class CodexAppServerClient extends EventEmitter {
     if (!child) {
       this.initialized = false;
       this.status = "exited";
+      await this.cleanupSshIdentityFile();
       return;
     }
     this.process = null;
@@ -202,6 +247,25 @@ export class CodexAppServerClient extends EventEmitter {
     this.status = "exited";
 
     if (!child.killed) await this.terminate(child);
+    await this.cleanupSshIdentityFile();
+  }
+
+  private async prepareSshIdentityFile(): Promise<string> {
+    if (!this.sshPrivateKey) throw new Error("SSH key authentication requires sshPrivateKey");
+    this.sshCredentialDir = await mkdtemp(join(tmpdir(), "codex-manage-ssh-"));
+    this.sshIdentityFile = join(this.sshCredentialDir, "identity");
+    await writeFile(this.sshIdentityFile, this.sshPrivateKey.endsWith("\n") ? this.sshPrivateKey : `${this.sshPrivateKey}\n`, { mode: 0o600 });
+    await chmod(this.sshIdentityFile, 0o600);
+    return this.sshIdentityFile;
+  }
+
+  private async cleanupSshIdentityFile(): Promise<void> {
+    const identityFile = this.sshIdentityFile;
+    const credentialDir = this.sshCredentialDir;
+    this.sshIdentityFile = null;
+    this.sshCredentialDir = null;
+    if (identityFile) await unlink(identityFile).catch(() => undefined);
+    if (credentialDir) await rm(credentialDir, { recursive: true, force: true }).catch(() => undefined);
   }
 
   async initialize(): Promise<unknown> {
@@ -374,6 +438,32 @@ export class CodexAppServerClient extends EventEmitter {
     return error instanceof Error ? error : new Error(String(error));
   }
 
+  private async prepareProviderHome(): Promise<string | null> {
+    if (!this.modelProviderConfigFile) return null;
+    let raw: string;
+    try { raw = await readFile(this.modelProviderConfigFile, "utf8"); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
+    const parsed = JSON.parse(raw) as { providers?: Array<{ id: string; name: string; baseUrl: string; apiKey: string; wireApi: string }> };
+    const providers = Array.isArray(parsed.providers) ? parsed.providers : [];
+    if (!providers.length) return null;
+    const runtimeHome = join(tmpdir(), "codex-manage", basename(this.modelProviderConfigFile).replace(/[^a-zA-Z0-9._-]/g, "_"));
+    await mkdir(runtimeHome, { recursive: true, mode: 0o700 });
+    const sourceHome = this.env.CODEX_HOME?.trim() || join(homedir(), ".codex");
+    const sourceConfig = join(sourceHome, "config.toml");
+    const destinationConfig = join(runtimeHome, "config.toml");
+    let config = "";
+    try { config = await readFile(sourceConfig, "utf8"); } catch { /* New isolated home is valid. */ }
+    const managed = providers.map((provider) => `\n[model_providers.${provider.id}]\nname = ${tomlString(provider.name)}\nwire_api = ${tomlString(provider.wireApi === "chat_completions" ? "chat_completions" : "responses")}\nrequires_openai_auth = false\nbase_url = ${tomlString(provider.baseUrl)}\nexperimental_bearer_token = ${tomlString(provider.apiKey)}\n`).join("\n");
+    await writeFile(destinationConfig, `${config}\n${managed}`, { encoding: "utf8", mode: 0o600 });
+    await chmod(destinationConfig, 0o600);
+    try { await copyFile(join(sourceHome, "auth.json"), join(runtimeHome, "auth.json")); } catch { /* Custom providers do not require auth.json. */ }
+    for (const directory of ["sessions", "archived_sessions"]) {
+      const target = join(runtimeHome, directory);
+      try { await symlink(join(sourceHome, directory), target, "dir"); } catch { /* Existing link or a config-managed path is fine. */ }
+    }
+    return runtimeHome;
+  }
+
   private injectCodexDirectoryIntoPath(): NodeJS.ProcessEnv {
     if (!isAbsolute(this.codexCliPath) && !this.codexCliPath.includes("/") && !this.codexCliPath.includes("\\")) {
       return { ...this.env };
@@ -387,3 +477,5 @@ export class CodexAppServerClient extends EventEmitter {
     return { ...this.env, [pathKey]: nextPath };
   }
 }
+
+function tomlString(value: string): string { return JSON.stringify(value); }

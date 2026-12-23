@@ -23,7 +23,8 @@ const ListQuery = z.object({
   paginated: z.enum(["true", "false"]).optional(),
   compact: z.enum(["true", "false"]).optional(),
   cursor: z.string().min(1).max(8192).optional(),
-  limit: z.coerce.number().int().positive().max(200).optional()
+  limit: z.coerce.number().int().positive().max(200).optional(),
+  archive: z.enum(["all", "active", "archived"]).optional()
 });
 
 const CreateSessionBody = z.object({
@@ -54,6 +55,7 @@ const PermissionMode = z.enum(["default", "full_access"]);
 const ResumeBody = z.object({
   permissionMode: PermissionMode.optional(),
   model: z.string().trim().min(1).max(200).nullable().optional(),
+  modelProvider: z.string().trim().min(1).max(160).nullable().optional(),
   reasoningEffort: z.string().trim().min(1).max(40).nullable().optional()
 });
 
@@ -302,7 +304,7 @@ export function registerSessionRoutes(
       if (!user) return sendError(reply, 401, "UNAUTHENTICATED", "请先登录");
       // Child accounts are filtered before returning data. Their catalog stays permission scoped.
       const page = parsed.data.paginated === "true" && !parsed.data.search?.trim() && user.role === "owner"
-        ? await sessionService.listSessionPage({ limit: parsed.data.limit, cursor: parsed.data.cursor })
+        ? await sessionService.listSessionPage({ limit: parsed.data.limit, cursor: parsed.data.cursor, ...(parsed.data.archive ? { archive: parsed.data.archive } : {}) })
         : { sessions: await sessionService.listSessions(parsed.data), nextCursor: null };
       const visible = collaborationStore ? await collaborationStore.filterSessions(user.id, page.sessions) : page.sessions;
       const sessions = parsed.data.compact === "true" || parsed.data.paginated === "true"
@@ -413,7 +415,7 @@ export function registerSessionRoutes(
       const modelOverride = sessionModelService
         ? await sessionModelService.resolveForResume(
             params.data.id,
-            body.data.model ? { model: body.data.model, reasoningEffort: body.data.reasoningEffort } : undefined
+            body.data.model ? { model: body.data.model, modelProvider: body.data.modelProvider, reasoningEffort: body.data.reasoningEffort } : undefined
           )
         : undefined;
       const runtime = await runtimeManager.resumeThread(params.data.id, {

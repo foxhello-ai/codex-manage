@@ -58,7 +58,8 @@ export class SessionModelService {
       actualModelProvider,
       actualReasoningEffort,
       actualModelSupported,
-      applied: persisted.mode === "override" && persisted.preferredModel === actualModel,
+      applied: persisted.mode === "override" && persisted.preferredModel === actualModel
+        && persisted.preferredModelProvider === actualModelProvider,
       confirmationPending: false,
       lastError: null
     };
@@ -72,6 +73,7 @@ export class SessionModelService {
       const persisted = await this.metadataStore.updateModelSelection(sessionId, {
         mode: "follow_session",
         preferredModel: null,
+        preferredModelProvider: null,
         preferredReasoningEffort: null,
         updatedAt: new Date().toISOString()
       });
@@ -92,11 +94,12 @@ export class SessionModelService {
       };
     }
 
-    const validated = await this.modelCatalog.validateSelection(input.model, input.reasoningEffort ?? null);
+    const validated = await this.modelCatalog.validateSelection(input.model, input.reasoningEffort ?? null, input.modelProvider ?? null);
     if (
       runtime.status === "waiting_input"
       && runtime.modelSelection.mode === "override"
       && runtime.modelSelection.preferredModel === validated.model
+      && runtime.modelSelection.preferredModelProvider === validated.modelProvider
       && runtime.modelSelection.preferredReasoningEffort === validated.reasoningEffort
       && runtime.modelSelection.applied
     ) {
@@ -111,6 +114,7 @@ export class SessionModelService {
     const persistedSelection: PersistedModelSelection = {
       mode: "override",
       preferredModel: validated.model,
+      preferredModelProvider: validated.modelProvider,
       preferredReasoningEffort: validated.reasoningEffort,
       updatedAt: new Date().toISOString()
     };
@@ -167,17 +171,20 @@ export class SessionModelService {
     if (requestOverride?.model) {
       const validated = await this.modelCatalog.validateSelection(
         requestOverride.model,
-        requestOverride.reasoningEffort ?? null
+        requestOverride.reasoningEffort ?? null,
+        requestOverride.modelProvider ?? null
       );
       await this.metadataStore.updateModelSelection(sessionId, {
         mode: "override",
         preferredModel: validated.model,
+        preferredModelProvider: validated.modelProvider,
         preferredReasoningEffort: validated.reasoningEffort,
         updatedAt: new Date().toISOString()
       });
       return {
         mode: "override",
         model: validated.model,
+        modelProvider: validated.modelProvider,
         reasoningEffort: validated.reasoningEffort
       };
     }
@@ -194,17 +201,20 @@ export class SessionModelService {
       return {
         mode: "follow_session",
         model: null,
+        modelProvider: null,
         reasoningEffort: null
       };
     }
 
     const validated = await this.modelCatalog.validateSelection(
       selection.preferredModel,
-      selection.preferredReasoningEffort
+      selection.preferredReasoningEffort,
+      selection.preferredModelProvider
     );
     return {
       mode: "override",
       model: validated.model,
+      modelProvider: validated.modelProvider,
       reasoningEffort: validated.reasoningEffort
     };
   }
