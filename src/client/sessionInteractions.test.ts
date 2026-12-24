@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findRetryContextForTurn, findRetryContextFromFailedTurns, isCommentaryPhase, isFinalAnswerPhase, isTaskSendShortcut, isUnmaterializedThreadHistoryError } from "./sessionInteractions";
+import { findRetryContextForTurn, findRetryContextFromFailedTurns, isCommentaryPhase, isFinalAnswerPhase, isTaskSendShortcut, isUnmaterializedThreadHistoryError, shouldUseDesktopSettings } from "./sessionInteractions";
 
 describe("session interactions", () => {
   it("recognizes the expected pre-message history response", () => {
@@ -15,6 +15,13 @@ describe("session interactions", () => {
     expect(isTaskSendShortcut({ key: "Enter", ctrlKey: false, metaKey: false, repeat: false })).toBe(false);
     expect(isTaskSendShortcut({ key: "Enter", ctrlKey: true, metaKey: false, repeat: true })).toBe(false);
     expect(isTaskSendShortcut({ key: "a", ctrlKey: true, metaKey: false, repeat: false })).toBe(false);
+  });
+
+  it("only follows desktop settings for a local external queue", () => {
+    expect(shouldUseDesktopSettings("external_queue", "local")).toBe(true);
+    expect(shouldUseDesktopSettings("external_queue", undefined)).toBe(true);
+    expect(shouldUseDesktopSettings("external_queue", "ssh")).toBe(false);
+    expect(shouldUseDesktopSettings("manage", "local")).toBe(false);
   });
 
   it("recognizes final answers and commentary phases", () => {

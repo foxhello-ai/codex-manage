@@ -1,4 +1,4 @@
-import type { SessionTurn } from "../shared/models";
+import type { HostTransport, RuntimeSnapshot, SessionTurn } from "../shared/models";
 import { stripAmbientBrowserContext } from "../shared/messageText";
 
 type SendShortcutInput = {
@@ -25,6 +25,20 @@ export type RetryMessageCandidate = {
 
 export function isTaskSendShortcut(event: SendShortcutInput): boolean {
   return event.key === "Enter" && !event.repeat && (event.ctrlKey || event.metaKey);
+}
+
+/**
+ * The external queue uses the local ChatGPT desktop settings only when the
+ * queue command is running against the local desktop runtime. SSH hosts have
+ * their own Codex process and must receive the host-local settings instead.
+ * Missing host metadata is treated as local for backwards compatibility with
+ * older config responses.
+ */
+export function shouldUseDesktopSettings(
+  executionSource: RuntimeSnapshot["executionSource"],
+  hostTransport?: HostTransport
+): boolean {
+  return executionSource === "external_queue" && hostTransport !== "ssh";
 }
 
 export function isFinalAnswerPhase(phase: string | null | undefined): boolean {

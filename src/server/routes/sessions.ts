@@ -476,7 +476,7 @@ export function registerSessionRoutes(
       if (user.role !== "child" && permissionMode === "full_access" && storedPermissionMode !== "full_access") {
         await persistPermissionMode(sessionService, params.data.id, permissionMode);
       }
-      const modelOverride = sessionModelService && !useDesktopSettings
+      const modelOverride = sessionModelService && !useDesktopSettings && currentRuntime?.executionSource !== "external_queue"
         ? await sessionModelService.resolveForTurn(params.data.id)
         : undefined;
       const runtime = await runtimeManager.sendInput(params.data.id, {

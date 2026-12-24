@@ -229,14 +229,34 @@ export function registerHostRoutes(app: FastifyInstance, registry: HostRuntimeRe
     if (!access) return;
     const { context, params, user } = access;
     if (user.role === "child" && body.data.permissionMode === "full_access") return sendError(reply, 403, "FULL_ACCESS_FORBIDDEN", "子用户只能使用默认受控模式");
-    if (body.data.useDesktopSettings) return sendError(reply, 409, "DESKTOP_SETTINGS_UNAVAILABLE", "远程主机不支持跟随本机桌面设置");
     try {
       await ensureChildControlledRuntime(user, params.id, context);
       const current = context.runtime.runtimeManager.getRuntime(params.id);
+      const isRemoteHost = context.host.transport === "ssh";
+      const useDesktopSettings = !isRemoteHost && user.role === "owner" && body.data.useDesktopSettings === true;
+      if (useDesktopSettings && body.data.permissionMode !== undefined) {
+        return sendError(reply, 400, "INVALID_SESSION_INPUT", "跟随桌面设置时不能同时指定权限覆盖");
+      }
+      // A stale client may still send this flag after switching to an SSH
+      // session. Remote queues always use the remote Codex process settings;
+      // ignore the flag instead of turning a text hand-off into a hard error.
+      const { useDesktopSettings: _ignoredDesktopSettings, ...remoteInput } = body.data;
+      const input = isRemoteHost ? remoteInput : body.data;
       const permissionMode = user.role === "child" ? "default" : isLiveRuntime(current) ? current.permissionMode : body.data.permissionMode ?? await context.sessionService.getPermissionMode(params.id);
       if (user.role !== "child" && body.data.permissionMode && body.data.permissionMode !== "default") await context.sessionService.updatePermissionMode(params.id, body.data.permissionMode);
-      const modelOverride = await context.sessionModelService.resolveForTurn(params.id).catch(() => undefined);
-      const runtime = await context.runtime.runtimeManager.sendInput(params.id, { ...body.data, permissionMode, modelOverride, clientRequestId: body.data.clientRequestId ?? randomUUID(), allowExternalQueue: user.role !== "child" });
+      // An external queue is only a text hand-off. Do not attach Manage's
+      // model override to it; the Codex client remains the owner of model/
+      // settings for that turn.
+      const modelOverride = useDesktopSettings || current?.executionSource === "external_queue"
+        ? undefined
+        : await context.sessionModelService.resolveForTurn(params.id).catch(() => undefined);
+      const runtime = await context.runtime.runtimeManager.sendInput(params.id, {
+        ...input,
+        permissionMode: useDesktopSettings ? undefined : permissionMode,
+        modelOverride,
+        clientRequestId: input.clientRequestId ?? randomUUID(),
+        allowExternalQueue: user.role !== "child"
+      });
       return reply.status(runtime.executionSource === "external_queue" ? 202 : 200).send({ runtime });
     } catch (error) {
       return sendOperationError(reply, error, "SESSION_INPUT_FAILED");

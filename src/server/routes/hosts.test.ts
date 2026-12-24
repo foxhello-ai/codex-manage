@@ -14,8 +14,9 @@ function createRuntime(status: "history" | "waiting_input" = "history") {
   return runtime;
 }
 
-function makeApp() {
+function makeApp(externalQueue = false, transport: "ssh" | "local" = "ssh") {
   const runtime = createRuntime();
+  if (externalQueue) runtime.executionSource = "external_queue";
   const runtimeManager = {
     startThread: vi.fn(async () => ({ threadId: "thread-new", runtime })),
     getRuntime: vi.fn(() => runtime),
@@ -36,10 +37,10 @@ function makeApp() {
     updateMetadata: vi.fn(async () => ({ id: "thread-1", sessionId: "thread-1", title: "Renamed", defaultTitle: "Remote", remarkTitle: "Renamed", summary: "summary", workspace: "/remote/work", createdAt: "2026-12-21T00:00:00.000Z", updatedAt: "2026-12-21T00:00:00.000Z", status: "history", cliVersion: null, source: null }))
   };
   const context = {
-    host: { id: "oracle", name: "Oracle", transport: "ssh", sshAlias: "oracle.server4", codexCliPath: "codex" },
+    host: { id: "oracle", name: "Oracle", transport, sshAlias: transport === "ssh" ? "oracle.server4" : undefined, codexCliPath: "codex" },
     runtime: {
       runtimeManager,
-      getSnapshot: () => ({ codexCliVersion: "0.169.0", codexVersionError: null, appServer: { status: "ready", pid: 1, transport: "ssh", target: "oracle.server4", lastError: null, initialized: true }, connection: { state: "ready", attempt: 0, maxAttempts: 5, nextRetryAt: null, lastAttemptAt: null, lastSuccessAt: "2026-12-21T00:00:00.000Z", lastFailureAt: null, lastError: null }, runtimeReload: {} }),
+      getSnapshot: () => ({ codexCliVersion: "0.169.0", codexVersionError: null, appServer: { status: "ready", pid: 1, transport, target: transport === "ssh" ? "oracle.server4" : null, lastError: null, initialized: true }, connection: { state: "ready", attempt: 0, maxAttempts: 5, nextRetryAt: null, lastAttemptAt: null, lastSuccessAt: "2026-12-21T00:00:00.000Z", lastFailureAt: null, lastError: null }, runtimeReload: {} }),
       checkConnection: vi.fn(async () => ({ ok: true, latencyMs: 12, error: null })),
       ensureReady: vi.fn(async () => undefined)
     },
@@ -52,7 +53,7 @@ function makeApp() {
       addSession: vi.fn()
     }
   } as any;
-  const registry = { get: vi.fn((id: string) => id === "oracle" ? context : null), getDefault: () => context, snapshots: () => [{ id: "oracle", name: "Oracle", transport: "ssh", sshAlias: "oracle.server4", codexCliPath: "codex", codexCliVersion: "0.169.0", codexVersionError: null, appServer: context.runtime.getSnapshot().appServer }] } as any;
+  const registry = { get: vi.fn((id: string) => id === "oracle" ? context : null), getDefault: () => context, snapshots: () => [{ id: "oracle", name: "Oracle", transport, sshAlias: transport === "ssh" ? "oracle.server4" : null, codexCliPath: "codex", codexCliVersion: "0.169.0", codexVersionError: null, appServer: context.runtime.getSnapshot().appServer }] } as any;
   const app = Fastify();
   app.addHook("onRequest", async (request) => { request.authUser = ownerIdentity(); });
   registerHostRoutes(app, registry);
@@ -81,6 +82,36 @@ describe("host routes", () => {
     const input = await app.inject({ method: "POST", url: "/api/hosts/oracle/sessions/thread-1/input", payload: { text: "hello" } });
     expect(input.statusCode).toBe(200);
     expect(runtimeManager.sendInput).toHaveBeenCalledWith("thread-1", expect.objectContaining({ text: "hello", permissionMode: "default" }));
+  });
+
+  it("queues text on an externally owned SSH session without desktop settings or model overrides", async () => {
+    const { app, runtimeManager, context } = makeApp(true);
+    const input = await app.inject({ method: "POST", url: "/api/hosts/oracle/sessions/thread-1/input", payload: { text: "继续远程会话", useDesktopSettings: true } });
+    expect(input.statusCode).toBe(202);
+    expect(input.json().error).toBeUndefined();
+    expect(runtimeManager.sendInput).toHaveBeenCalledWith("thread-1", expect.objectContaining({
+      text: "继续远程会话",
+      permissionMode: "default",
+      modelOverride: undefined,
+      allowExternalQueue: true
+    }));
+    expect(context.sessionModelService.resolveForTurn).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it("keeps desktop settings for a local host-scoped external queue", async () => {
+    const { app, runtimeManager, context } = makeApp(true, "local");
+    const input = await app.inject({ method: "POST", url: "/api/hosts/oracle/sessions/thread-1/input", payload: { text: "继续本机桌面会话", useDesktopSettings: true } });
+    expect(input.statusCode).toBe(202);
+    expect(runtimeManager.sendInput).toHaveBeenCalledWith("thread-1", expect.objectContaining({
+      text: "继续本机桌面会话",
+      permissionMode: undefined,
+      useDesktopSettings: true,
+      modelOverride: undefined,
+      allowExternalQueue: true
+    }));
+    expect(context.sessionModelService.resolveForTurn).not.toHaveBeenCalled();
+    await app.close();
   });
 
   it("reports connection diagnostics and supports host-scoped reconnect", async () => {
