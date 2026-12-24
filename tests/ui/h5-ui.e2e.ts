@@ -347,6 +347,27 @@ test("successful send clears the draft and attachments without adding reply acti
   expect(h.pageErrors).toEqual([]);
 });
 
+test("desktop queue shows only the banner until history supplies the user bubble", async ({ page }) => {
+  const h = await installUiHarness(page, { externalQueue: true, queueStatus: "queued" });
+  const text = "将修改的内容分次提交并推送";
+  await openDetail(page);
+  await page.getByLabel("发送给 Codex 的消息").fill(text);
+  await page.getByRole("button", { name: "发送消息", exact: true }).click();
+  await expect(page.locator(".composerWarning").filter({ hasText: `已入队，等待桌面处理：${text}` })).toBeVisible();
+  const bubbles = page.locator(".timeline .messageItem.user").filter({ hasText: text });
+  await expect(bubbles).toHaveCount(0);
+
+  // The native queue assigns its own client ID, even while Manage still reports queued.
+  const session = h.getDetail(sessionId);
+  session.turns.push({ ...session.turns[0], id: "desktop-turn", items: [
+    { type: "user_message", id: "desktop-item", clientId: "native-client", text }
+  ] });
+  await page.route(`**/api/sessions/${sessionId}?**`, route => route.fulfill({ json: { session } }));
+  await expect(bubbles).toHaveCount(1);
+  await expect(bubbles).not.toHaveClass(/liveMessage/);
+  expect(h.calls.filter(call => call.path.endsWith("/input"))).toHaveLength(1);
+});
+
 test("desktop queue follows desktop settings and keeps uncertain delivery visible without resending", async ({ page }) => {
   const h = await installUiHarness(page, { externalQueue: true });
   await openDetail(page);
@@ -354,7 +375,8 @@ test("desktop queue follows desktop settings and keeps uncertain delivery visibl
   await expect(page.getByRole("button", { name: "权限由桌面管理" })).toBeDisabled();
   await page.getByLabel("发送给 Codex 的消息").fill("继续桌面原会话");
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
-  await expect(page.getByText(/投递结果待确认，请勿重复发送/).first()).toBeVisible();
+  await expect(page.locator(".composerWarning").filter({ hasText: "投递结果待确认，请勿重复发送" })).toBeVisible();
+  await expect(page.locator(".liveMessage.user")).toHaveCount(0);
   const sent = h.calls.filter(call => call.path.endsWith("/input"));
   expect(sent).toHaveLength(1);
   expect(sent[0]?.body).toMatchObject({ text: "继续桌面原会话", useDesktopSettings: true, clientRequestId: expect.any(String) });

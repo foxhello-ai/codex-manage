@@ -10,7 +10,7 @@ import { BottomSheet } from "./BottomSheet";
 import { useVisualViewport } from "./useVisualViewport";
 import { UiIcon } from "./UiIcon";
 import { modelStateAfterRuntimeSnapshot, modelSwitchDisabledReason } from "./modelSelection";
-import { findRetryContextForTurn, findRetryContextFromFailedTurns, isCommentaryPhase, isFinalAnswerPhase, isTaskSendShortcut, isUnmaterializedThreadHistoryError, type RetryContext } from "./sessionInteractions";
+import { findRetryContextForTurn, findRetryContextFromFailedTurns, isCommentaryPhase, isFinalAnswerPhase, isTaskSendShortcut, isUnmaterializedThreadHistoryError, shouldUseDesktopSettings, type RetryContext } from "./sessionInteractions";
 import { buildSessionDetailPath, hostQuery, parseSessionRoute, type SessionRoute } from "./sessionRoute";
 import { stripAmbientBrowserContext } from "../shared/messageText";
 import { clearBootstrapSession, readBootstrapSession, writeBootstrapSession } from "./bootstrapSession";
@@ -817,6 +817,16 @@ function Dashboard({
     setLiveTimeline(next);
   }
 
+  function removeLiveMessage(messageId: string) {
+    const retainedMessages = liveMessagesRef.current.filter((message) => message.id !== messageId);
+    if (retainedMessages.length === liveMessagesRef.current.length) return;
+    liveMessagesRef.current = retainedMessages;
+    setLiveMessages(retainedMessages);
+    const retainedTimeline = liveTimelineRef.current.filter((entry) => !(entry.kind === "message" && entry.id === messageId));
+    liveTimelineRef.current = retainedTimeline;
+    setLiveTimeline(retainedTimeline);
+  }
+
   function reconcileLiveMessagesWithHistory(history: SessionDetail, dropUnmatchedAgentMessages = false) {
     const historicalTurns = history.turns;
     const historicalTurnIds = new Set(historicalTurns.map((turn) => turn.id));
@@ -1496,19 +1506,39 @@ function Dashboard({
     liveMessagesRef.current = [...liveMessagesRef.current.filter(item => item.id !== messageId), localMessage];
     setLiveMessages((current) => [...current.filter(item => item.id !== messageId), localMessage]);
     try {
+      const hostId = hostForSession(sessionId);
       const external = runtime?.threadId === sessionId && runtime.executionSource === "external_queue";
-      const response = await sendSessionInput(sessionId, text, external ? undefined : nextPermissionMode, messageId, options.attachmentPaths, external, hostForSession(sessionId));
-      if (selectedSessionIdRef.current !== sessionId) return;
-      const acknowledgedMessages = bindLiveMessageToTurn(
-        updateLiveMessageDeliveryStatus(liveMessagesRef.current, messageId,
-          response.runtime.executionSource === "external_queue"
-            ? response.runtime.deliveries?.find(row => row.requestId === messageId)?.status === "unknown" ? "unknown" : "queued"
-            : "sent"),
-        messageId,
-        response.runtime.activeTurnId
+      const useDesktopSettings = shouldUseDesktopSettings(
+        external ? "external_queue" : "manage",
+        hosts.find((host) => host.id === hostId)?.transport
       );
-      liveMessagesRef.current = acknowledgedMessages;
-      setLiveMessages(acknowledgedMessages);
+      const response = await sendSessionInput(
+        sessionId,
+        text,
+        useDesktopSettings ? undefined : nextPermissionMode,
+        messageId,
+        options.attachmentPaths,
+        useDesktopSettings,
+        hostId
+      );
+      if (selectedSessionIdRef.current !== sessionId) return;
+      const externalQueueAccepted = response.runtime.executionSource === "external_queue";
+      if (externalQueueAccepted) {
+        // The native `codex queue` command creates its own history client id,
+        // so Manage cannot safely correlate the optimistic bubble with the
+        // eventual desktop user message. The composer warning is the pending
+        // queue representation; remove the optimistic chat bubble now and let
+        // the persisted desktop history render the message exactly once.
+        removeLiveMessage(messageId);
+      } else {
+        const acknowledgedMessages = bindLiveMessageToTurn(
+          updateLiveMessageDeliveryStatus(liveMessagesRef.current, messageId, "sent"),
+          messageId,
+          response.runtime.activeTurnId
+        );
+        liveMessagesRef.current = acknowledgedMessages;
+        setLiveMessages(acknowledgedMessages);
+      }
       syncRuntimeSnapshot(response.runtime);
       void pollCurrentSessionAfterInput(sessionId);
     } catch (caught) {

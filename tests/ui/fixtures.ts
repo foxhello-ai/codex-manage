@@ -15,7 +15,7 @@ export const catalog: ModelCatalogResponse = { models: [
   { id: "model-2", model: "another-supported-model", displayName: "另一个可用模型", description: null, hidden: false, isDefault: false, supportedReasoningEfforts: ["low", "high"], defaultReasoningEffort: "low", upgradeModel: null, upgradeCopy: null }
 ], loadedAt: "2026-11-03T00:00:00Z", stale: false, lastError: null };
 
-export async function installUiHarness(page: Page, options: { status?: SessionStatus; failInput?: boolean; failUpload?: boolean; child?: boolean; externalQueue?: boolean; approvals?: ApprovalSummary[]; snapshotOnConnect?: boolean; managed?: boolean; runtimeApprovals?: boolean; runtimeSequence?: number } = {}) {
+export async function installUiHarness(page: Page, options: { status?: SessionStatus; failInput?: boolean; failUpload?: boolean; child?: boolean; externalQueue?: boolean; queueStatus?: "queued" | "unknown"; approvals?: ApprovalSummary[]; snapshotOnConnect?: boolean; managed?: boolean; runtimeApprovals?: boolean; runtimeSequence?: number } = {}) {
   let seq = options.runtimeSequence ?? 10;
   const sockets = new Set<WebSocketRoute>();
   const calls: { path: string; method: string; body: Record<string, unknown> | null }[] = [];
@@ -77,6 +77,7 @@ export async function installUiHarness(page: Page, options: { status?: SessionSt
     if (path === "/api/me") return json({ authenticated: true, defaultPassword: false, user: { id: options.child ? "child-ui" : "owner", role: options.child ? "child" : "owner", displayName: "UI Test", localEmail: null, active: true, ownerUserId: null } });
     if (path === "/api/config") return json({ appVersion: "v1.0.10", host: "127.0.0.1", port: 4311, codexCliPath: "/usr/bin/codex", sessionsDir: "/test/sessions", defaultPassword: false, codexCliVersion: "test", codexVersionError: null, appServer: { status: "ready", pid: null, initialized: true, lastError: null }, runtimeReload: null });
     if (path === "/api/models") return json(catalog);
+    if (path === "/api/response-parsers" && method === "GET") return json({ parsers: [] });
     if (path === "/api/tasks" && method === "GET") return json({ tasks });
     if (path === "/api/tasks" && method === "POST") {
       const task = { ...tasks[0]!, id: "new-task", name: String(body?.name), sessionIds: [], sessionCount: 0, recentSessionId: null, recentSessionTitle: null };
@@ -118,7 +119,7 @@ export async function installUiHarness(page: Page, options: { status?: SessionSt
       if (options.externalQueue) {
         runtime = { ...runtime, eventSeq: ++seq, deliveries: [{
           requestId: String(body?.clientRequestId), threadId: sessionId, text: String(body?.text),
-          queueId: "native-queue-1", turnId: null, itemId: null, status: "unknown", error: null, createdAt: new Date().toISOString()
+          queueId: "native-queue-1", turnId: null, itemId: null, status: options.queueStatus ?? "unknown", error: null, createdAt: new Date().toISOString()
         }] };
         return json({ runtime }, 202);
       }
