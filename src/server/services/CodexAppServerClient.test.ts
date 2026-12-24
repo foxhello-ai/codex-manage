@@ -242,3 +242,32 @@ it("rejects SSH transport without an alias", () => {
     "SSH app-server transport requires sshAlias or sshHost"
   );
 });
+
+it("sends native queue messages through the configured SSH host", async () => {
+  const fake = createFakeProcess();
+  const spawnCalls: any[] = [];
+  const client = new CodexAppServerClient({
+    codexCliPath: "codex",
+    transport: "ssh",
+    sshAlias: "desktop-host",
+    sshPath: "/usr/bin/ssh",
+    remoteCodexCliPath: "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
+    spawnProcess: ((command: string, args: string[], options: unknown) => {
+      spawnCalls.push({ command, args, options });
+      queueMicrotask(() => {
+        fake.stdout.write("Queued message queue-123 for thread thread-1.\n");
+        fake.emit("exit", 0, null);
+      });
+      return fake;
+    }) as any
+  });
+
+  await expect(client.queueMessage("thread-1", "继续处理\n不要丢失")).resolves.toEqual({
+    queueId: "queue-123",
+    output: "Queued message queue-123 for thread thread-1."
+  });
+  expect(spawnCalls[0].command).toBe("/usr/bin/ssh");
+  expect(spawnCalls[0].args.slice(0, 6)).toEqual(["-T", "-o", "BatchMode=yes", "-o", "ClearAllForwardings=yes", "-o"]);
+  expect(spawnCalls[0].args.at(-1)).toContain("queue --thread 'thread-1' --message");
+  expect(spawnCalls[0].args.at(-1)).toContain("继续处理");
+});

@@ -13,6 +13,29 @@ async function setup(request: (method: string, params: any) => Promise<any>) {
 }
 
 describe("DesktopQueueService", () => {
+  it("uses the native CLI queue for external desktop sessions", async () => {
+    let queuedCalls = 0;
+    let rpcCalls = 0;
+    const directory = await mkdtemp(join(tmpdir(), "manage-queue-native-")); directories.push(directory);
+    const file = join(directory, "deliveries.json");
+    const service = new DesktopQueueService({
+      request: async () => { rpcCalls++; return {} as any; },
+      queueMessage: async (threadId, text) => {
+        queuedCalls++;
+        expect(threadId).toBe("thread-1");
+        expect(text).toBe("继续");
+        return { queueId: "queue-native-1", output: "Queued message queue-native-1" };
+      }
+    }, file);
+
+    await expect(service.enqueue("thread-1", "request-1", "继续")).resolves.toMatchObject({
+      status: "queued",
+      queueId: "queue-native-1"
+    });
+    expect(queuedCalls).toBe(1);
+    expect(rpcCalls).toBe(0);
+  });
+
   it("does not freeze a transient interrupted snapshot as failure before the desktop persists completion", async () => {
     let completed = false;
     const { service } = await setup(async (method, params) => {

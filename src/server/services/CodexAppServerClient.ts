@@ -230,6 +230,75 @@ export class CodexAppServerClient extends EventEmitter {
     this.lastConnectedAt = new Date().toISOString();
   }
 
+  /**
+   * Queue a message through the native CLI entry point.  This is intentionally
+   * separate from the app-server JSON-RPC channel: a ChatGPT/Codex desktop
+   * session owns its writer, while `codex queue` is the supported external
+   * hand-off into that writer.
+   */
+  async queueMessage(threadId: string, message: string): Promise<{ queueId: string | null; output: string }> {
+    const identityFile = this.transport === "ssh" && this.sshAuthMethod === "private_key"
+      ? await this.prepareSshIdentityFile()
+      : null;
+    try {
+      const target = this.transport === "ssh"
+        ? (this.sshAlias ?? `${this.sshUser ? `${this.sshUser}@` : ""}${this.sshHost}`)
+        : null;
+      const remoteCommand = [
+        this.remoteCodexCliPath,
+        "queue",
+        "--thread",
+        shellQuote(threadId),
+        "--message",
+        shellQuote(message)
+      ].join(" ");
+      const sshArgs = this.transport === "ssh" ? [
+        "-T",
+        ...(this.sshAuthMethod !== "password" ? ["-o", "BatchMode=yes"] : ["-o", "PreferredAuthentications=password", "-o", "PubkeyAuthentication=no"]),
+        "-o", "ClearAllForwardings=yes",
+        "-o", "ConnectTimeout=10",
+        ...(this.sshPort ? ["-p", String(this.sshPort)] : []),
+        ...(identityFile ? ["-i", identityFile] : []),
+        target!,
+        remoteCommand
+      ] : [];
+      const command = this.transport === "ssh" && this.sshAuthMethod === "password"
+        ? this.sshPassPath
+        : this.transport === "ssh"
+          ? this.sshPath
+          : this.codexCliPath;
+      const args = this.transport === "ssh" && this.sshAuthMethod === "password"
+        ? ["-e", this.sshPath, ...sshArgs]
+        : this.transport === "ssh"
+          ? sshArgs
+          : ["queue", "--thread", threadId, "--message", message];
+      const childEnv = { ...this.env, ...(this.transport === "local" ? this.injectCodexDirectoryIntoPath() : {}) };
+      if (this.transport === "ssh" && this.sshPassword) childEnv.SSHPASS = this.sshPassword;
+      const child = this.spawnProcess(command, args, {
+        stdio: ["ignore", "pipe", "pipe"],
+        windowsHide: true,
+        shell: this.transport === "local" && this.platform === "win32" && this.codexCliPath.toLowerCase().endsWith(".cmd"),
+        env: childEnv
+      });
+      const stdout: string[] = [];
+      const stderr: string[] = [];
+      child.stdout.on("data", chunk => stdout.push(String(chunk)));
+      child.stderr.on("data", chunk => stderr.push(String(chunk)));
+      const output = await new Promise<string>((resolve, reject) => {
+        child.once("error", reject);
+        child.once("exit", (code, signal) => {
+          const text = [...stdout, ...stderr].join("").trim();
+          if (code === 0) resolve(text);
+          else reject(new Error(text || `codex queue exited with ${code ?? signal ?? "unknown"}`));
+        });
+      });
+      const queueId = output.match(/Queued message\s+([A-Za-z0-9-]+)\s+for thread/i)?.[1] ?? null;
+      return { queueId, output };
+    } finally {
+      await this.cleanupSshIdentityFile();
+    }
+  }
+
   async stop(): Promise<void> {
     this.stdoutLines?.close();
     this.stdoutLines = null;
@@ -479,3 +548,8 @@ export class CodexAppServerClient extends EventEmitter {
 }
 
 function tomlString(value: string): string { return JSON.stringify(value); }
+
+
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\"'\"'")}'`;
+}

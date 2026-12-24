@@ -20,7 +20,7 @@ export class DesktopQueueService {
   private loaded = false;
   private chain: Promise<void> = Promise.resolve();
 
-  constructor(private readonly appServer: Pick<CodexAppServerClient, "request">, private readonly filePath: string) {}
+  constructor(private readonly appServer: Pick<CodexAppServerClient, "request"> & { queueMessage?: (threadId: string, text: string) => Promise<{ queueId: string | null; output: string }> }, private readonly filePath: string) {}
 
   list(threadId: string): QueuedDelivery[] {
     return this.deliveries.filter(row => row.threadId === threadId).map(row => ({ ...row }));
@@ -61,20 +61,28 @@ export class DesktopQueueService {
       this.deliveries.push(row);
       await this.save();
       try {
-        const result = await this.appServer.request<{ queuedSubmission: { id: string; clientUserMessageId: string } }>("thread/queue/add", {
-          threadId, clientUserMessageId: requestId, input: [{ type: "text", text, text_elements: [] }]
-        });
-        if (!result.queuedSubmission?.id || result.queuedSubmission.clientUserMessageId !== requestId) {
-          throw new Error("队列返回的消息标识无法确认");
+        if (this.appServer.queueMessage) {
+          const result = await this.appServer.queueMessage(threadId, text);
+          row.queueId = result.queueId;
+          row.status = "queued";
+        } else {
+          // Compatibility path for older test doubles and app-server-only
+          // deployments. Production uses the native `codex queue` command.
+          const result = await this.appServer.request<{ queuedSubmission: { id: string; clientUserMessageId: string } }>("thread/queue/add", {
+            threadId, clientUserMessageId: requestId, input: [{ type: "text", text, text_elements: [] }]
+          });
+          if (!result.queuedSubmission?.id || result.queuedSubmission.clientUserMessageId !== requestId) {
+            throw new Error("队列返回的消息标识无法确认");
+          }
+          row.queueId = result.queuedSubmission.id;
+          row.status = "queued";
         }
-        row.queueId = result.queuedSubmission.id;
-        row.status = "queued";
       } catch (error) {
         row.error = sanitizeModelError(error);
-        const unsupported = /method not found|unknown variant|unknown method|unsupported.*queue/i.test(row.error);
+        const unsupported = /method not found|unknown variant|unknown method|unsupported.*queue|unknown command|unrecognized.*queue|queue.*not (found|supported)/i.test(row.error);
         row.status = unsupported ? "failed" : "unknown";
         await this.save();
-        if (unsupported) throw new ModelDomainError("DESKTOP_QUEUE_UNAVAILABLE", "当前 Codex 版本不支持桌面会话投递，请升级兼容版本后重试", 409);
+        if (unsupported) throw new ModelDomainError("DESKTOP_QUEUE_UNAVAILABLE", "当前 Codex CLI 不支持原生会话队列，请使用支持 `codex queue` 的桌面/CLI 版本后重试", 409);
         return { ...row };
       }
       await this.save();
