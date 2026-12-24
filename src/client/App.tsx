@@ -2130,10 +2130,10 @@ const pinnedProjectsStorageKey = "codex-manage-pinned-projects";
 const MAX_LIVE_COMMAND_OUTPUT_CHARS = 12000;
 
 function useCompactViewport() {
-  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 767px), (max-height: 500px) and (pointer: coarse)").matches);
+  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 560px)").matches);
 
   useEffect(() => {
-    const query = window.matchMedia("(max-width: 767px), (max-height: 500px) and (pointer: coarse)");
+    const query = window.matchMedia("(max-width: 560px)");
     const update = () => setCompact(query.matches);
     update();
     query.addEventListener("change", update);

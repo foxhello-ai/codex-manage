@@ -1,4 +1,4 @@
-const CACHE_NAME = "codex-manage-app-shell-v4";
+const CACHE_NAME = "codex-manage-app-shell-v5";
 const SHELL = "/";
 self.addEventListener("install", event => {
   event.waitUntil((async () => {

@@ -362,7 +362,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .mobileModelOption.selected { background: var(--ui-accent-soft); }
 
 /* Desktop library and conversation use the same type, surfaces and spacing. */
-@media (min-width: 768px) {
+@media (min-width: 561px) {
   .appShell.desktopWorkspaceShell .content { width: 100%; max-width: none; min-height: 0; margin: 0; padding: 0; gap: 0; }
   .sessionLibrary .sessionOpenButton { grid-template-columns: minmax(0, 1fr) auto; column-gap: 20px; padding: 16px 12px; }
   .sessionLibrary .sessionOpenButton > * { grid-column: 1; }
@@ -378,7 +378,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .workspaceSidebar .sessionItem { gap: 0; }
 }
 
-@media (min-width: 768px) and (max-width: 960px) {
+@media (min-width: 561px) and (max-width: 960px) {
   .sessionLibrary { padding-inline: 24px; }
   .sessionLibrary .sessionViewTabs button { padding-inline: 8px; }
   .sessionLibrary .searchForm { width: 26%; }
@@ -388,7 +388,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .sessionMeta .uiIcon { display: none; }
 }
 /* Mobile and touch landscape use the visual viewport, including keyboard changes. */
-@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+@media (max-width: 560px) {
   .appShell.desktopWorkspaceShell .content { width: 100%; min-height: 0; padding: 0; gap: 0; }
   .topbar { min-height: calc(64px + env(safe-area-inset-top)); padding: calc(10px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left)); }
   .topbarActions .iconButton { width: 44px; padding: 0; }
@@ -563,3 +563,96 @@ html[data-compact-height="true"] .historyContent { padding-bottom: 12px; }
 .sessionPickerOption small { flex: none; color: var(--ui-secondary); font-size: 11px; }
 .sessionPickerOption.selected small { color: color-mix(in srgb, var(--ui-accent-ink) 72%, transparent); }
 .sessionPickerNative { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+/* ChatGPT-like workspace refresh: quieter chrome, compact typography and clear semantic accents. */
+:root {
+  --ui-bg: #17181a;
+  --ui-surface: #222326;
+  --ui-raised: #2a2c30;
+  --ui-text: #ececf1;
+  --ui-secondary: #a4a5ad;
+  --ui-line: #3a3c42;
+  --ui-accent: #8fd3b5;
+  --ui-accent-ink: #10251b;
+  --ui-accent-soft: #244136;
+  --ui-amber: #f0bd72;
+  --ui-amber-soft: #49351e;
+  --ui-red: #f08b86;
+  --ui-red-soft: #482729;
+  --ui-ssh: #b8b0f2;
+  --ui-ssh-soft: #302d48;
+}
+
+body, button, input, textarea, select { font-size: 14px; }
+.topbar { min-height: 56px; padding-inline: 20px; background: #202123; border-bottom-color: #303136; }
+.topbar h1 { font-size: 14px; }
+.brandMark { width: 28px; height: 28px; border-radius: 8px; }
+.topbarActions .iconButton { min-height: 38px; height: 38px; border-radius: 8px; font-size: 12px; }
+.mainNavigation { gap: 2px; }
+.mainNavigation button { min-height: 38px; border-radius: 8px; padding: 0 10px; color: var(--ui-secondary); background: transparent; font-size: 13px; }
+.mainNavigation button[aria-current="page"] { color: var(--ui-text); background: #34363b; }
+.mainNavigation button:hover:not(:disabled), .topbarActions .iconButton:hover { color: var(--ui-text); background: #2b2d31; }
+
+.sessionLibrary { width: min(1120px, 100%); gap: 18px; padding: 30px 28px 48px; }
+.sessionLibraryHeading h2 { font-size: 22px; letter-spacing: -.35px; }
+.sessionLibraryHeading .muted { font-size: 12px; }
+.sessionBrowserControls { gap: 8px; }
+.sessionViewTabs, .directoryModes, .hostSelectControl, .searchForm { border-radius: 9px; }
+.sessionViewTabs button, .directoryModes button { min-height: 38px; font-size: 12px; }
+.hostSelectControl select, .searchForm input { height: 42px; min-height: 42px; font-size: 13px; }
+.searchForm { grid-template-columns: 18px minmax(0, 1fr) 36px; }
+.searchForm .iconButton { width: 36px; min-width: 36px; height: 36px; }
+.newSessionButton { min-height: 42px; border-radius: 9px; padding: 8px 13px; font-size: 13px; }
+.sessionTitleText { font-size: 14px; line-height: 1.4; }
+.sessionSummary { font-size: 12px; line-height: 1.5; }
+.sessionOpenButton time, .sessionMeta { font-size: 11px; }
+
+@media (min-width: 561px) {
+  .appShell.desktopWorkspaceShell .content { height: calc(100dvh - 56px); }
+  .workspaceLayout { height: 100%; grid-template-columns: var(--workspace-sidebar-width, 264px) 1px minmax(0, 1fr); }
+  .workspaceSidebarResizeHandle { width: 1px; background: transparent; }
+  .workspaceSidebar { gap: 10px; padding: 14px 10px 20px; background: #202123; border-right: 0; }
+  .workspaceSidebarHeading { padding: 0 6px 4px; }
+  .workspaceSidebarHeading strong { font-size: 14px; }
+  .workspaceSidebar .sessionItem { border-bottom: 0; border-radius: 8px; }
+  .workspaceSidebar .sessionItem.selected { background: #34363b; }
+  .workspaceSidebar .sessionOpenButton { min-height: 40px; padding: 9px 10px; gap: 4px; }
+  .workspaceSidebar .sessionTitleText { font-size: 13px; line-height: 1.35; }
+  .workspaceSidebar .sessionSummary { font-size: 11px; line-height: 1.4; }
+  .workspaceSidebar .sessionMeta { display: none; }
+  .workspaceConversation .detailToolbar { min-height: 64px; padding: 10px 24px; background: #17181a; }
+  .detailTitleContent h2 { font-size: 15px; }
+  .detailEyebrow { font-size: 11px; }
+  .workspaceConversation .sessionDetail { padding-inline: 24px; }
+  .detailStack { width: min(800px, 100%); }
+  .historyContent { padding: 18px 4px 72px; }
+  .timeline { gap: 28px; }
+  .turnItems { gap: 18px; }
+  .messageItem.user { max-width: 82%; border-radius: 16px 16px 4px 16px; padding: 10px 14px; background: #34363b; }
+  .messageHeader { margin-bottom: 7px; font-size: 11px; }
+  .messageBody { font-size: 14px; line-height: 1.7; }
+  .composerDock { gap: 7px; padding-top: 8px; }
+  .taskInput { border-radius: 13px; padding: 5px; background: #222326; }
+  .taskInput textarea { min-height: 42px; padding: 9px; font-size: 14px; line-height: 1.5; }
+  .taskInputPlus, .sendButton, .composerModelButton, .composerPermissionButton { min-height: 38px; height: 38px; }
+  .taskInputPlus, .sendButton { width: 38px; min-width: 38px; border-radius: 10px; }
+  .composerModelButton, .composerPermissionButton { font-size: 12px; }
+}
+
+.statusBadge.running, .statusBadge.waiting, .statusBadge.success { color: #91d7b7; background: #214334; }
+.statusBadge.failed, .statusBadge.error { color: #f0a4a0; background: #49282b; }
+.statusBadge.pending { color: #f1c47c; background: #49351e; }
+.ghostButton, .iconButton { border-color: #45474e; background: #292b2f; }
+.ghostButton:hover:not(:disabled), .iconButton:hover:not(:disabled) { border-color: #5a5d66; background: #36383d; }
+
+@media (max-width: 560px) {
+  .topbarActions .iconButton { min-height: 44px; height: 44px; }
+}
+
+@media (max-width: 560px) {
+  .newSessionButton { min-height: 48px; }
+}
+
+@media (max-width: 560px) {
+  .sessionViewTabs button, .directoryModes button { min-height: 44px; }
+}

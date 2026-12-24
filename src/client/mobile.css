@@ -64,7 +64,7 @@
 .sendButton .uiIcon { width: 24px; height: 24px; stroke-width: 2.4; }
 .sendButton:disabled { color: var(--ui-secondary); background: var(--ui-raised); opacity: .75; }
 
-@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+@media (max-width: 560px) {
   .appShell.withNavigation { --nav-height: 62px; padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 12px); }
   .appShell:not(.withNavigation) .mainNavigation { display: none; }
   .withNavigation .mainNavigation {
@@ -108,7 +108,7 @@
 .hostPickerOption strong, .hostPickerOption small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hostPickerOption small { color: var(--ui-secondary); font-size: 11px; }
 .hostPickerOption > b { color: var(--ui-accent); }
-@media (max-width: 767px) {
+@media (max-width: 560px) {
   .hostPickerButton { min-height: 58px; }
   .hostPickerMenu { top: calc(100% + 8px); }
 }
