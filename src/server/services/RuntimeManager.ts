@@ -459,8 +459,12 @@ export class RuntimeManager {
   }
 
   private assertQueueInput(params: SendInputParams): void {
+    // permissionMode is resolved from the session's persisted setting before we
+    // know that another client owns the writer. It therefore cannot be used to
+    // distinguish a permission change from a normal text send. The queue never
+    // applies this value; the original desktop client keeps control of it.
     if (!params.allowExternalQueue || !params.clientRequestId || params.attachmentPaths?.length
-      || params.permissionMode === "full_access" || params.modelOverride?.mode === "override") {
+      || params.modelOverride?.mode === "override") {
       throw new ModelDomainError("DESKTOP_QUEUE_TEXT_ONLY", "此会话由桌面或其他客户端处理。本期仅支持主用户文字投递；附件、模型和权限调整请到桌面操作", 409);
     }
   }

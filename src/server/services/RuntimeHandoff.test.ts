@@ -106,7 +106,9 @@ describe("runtime writer handoff", () => {
     server.external = true;
     await expect(runtime.sendInput("thread-2", { text: "continue", clientRequestId: "request-2", allowExternalQueue: false })).rejects.toThrow("active writer");
     await expect(runtime.sendInput("thread-3", { text: "continue", clientRequestId: "request-3", allowExternalQueue: true, attachmentPaths: ["/file"] })).rejects.toMatchObject({ code: "DESKTOP_QUEUE_TEXT_ONLY" });
-    expect(server.calls.some(row => row.method === "thread/queue/add")).toBe(false);
+    const fullAccess = await runtime.sendInput("thread-4", { text: "continue", permissionMode: "full_access", clientRequestId: "request-4", allowExternalQueue: true });
+    expect(fullAccess).toMatchObject({ executionSource: "external_queue", deliveries: [{ status: "queued" }] });
+    expect(server.calls.some(row => row.method === "thread/queue/add" && row.params.threadId === "thread-4")).toBe(true);
   });
 
   it("preserves pending queue order after a Manage restart without acquiring the writer", async () => {
